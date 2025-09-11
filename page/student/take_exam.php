@@ -14,6 +14,36 @@ if (!$exam_id) {
     exit();
 }
 
+// Ensure exam_attempts table has is_auto_submitted column
+try {
+    $table_check = $pdo->query("SHOW TABLES LIKE 'exam_attempts'");
+    if ($table_check->rowCount() > 0) {
+        $columns_stmt = $pdo->query("DESCRIBE exam_attempts");
+        $columns = $columns_stmt->fetchAll(PDO::FETCH_ASSOC);
+        $existing_columns = array_column($columns, 'Field');
+        
+        // Add is_auto_submitted column if it doesn't exist
+        if (!in_array('is_auto_submitted', $existing_columns)) {
+            try {
+                $pdo->exec("ALTER TABLE exam_attempts ADD COLUMN is_auto_submitted BOOLEAN DEFAULT FALSE");
+            } catch (PDOException $e) {
+                // Column might already exist
+            }
+        }
+        
+        // Add answered_questions column if it doesn't exist
+        if (!in_array('answered_questions', $existing_columns)) {
+            try {
+                $pdo->exec("ALTER TABLE exam_attempts ADD COLUMN answered_questions INT DEFAULT 0");
+            } catch (PDOException $e) {
+                // Column might already exist
+            }
+        }
+    }
+} catch (PDOException $e) {
+    // Table doesn't exist or other error
+}
+
 // Create student_answers table if it doesn't exist
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS student_answers (
@@ -147,39 +177,50 @@ try {
     $questions = generateCategoryQuestions('General');
 }
 
-// Handle form submission
+// Handle manual submission via AJAX
 if (isset($_POST['submit_exam'])) {
+    header('Content-Type: application/json');
+    
     $answers = $_POST['answers'] ?? [];
+    
+    try {
+        // Direct submission (more reliable)
     $correct_answers = 0;
     $total_questions = count($questions);
-    
-    // Calculate score
-    foreach ($answers as $question_index => $student_answer) {
-        if (isset($questions[$question_index]) && $questions[$question_index]['correct'] == $student_answer) {
+        $answered_questions = count($answers);
+        
+        // Calculate score - unanswered questions count as wrong
+        foreach ($questions as $question_index => $question) {
+            if (isset($answers[$question_index])) {
+                // Student answered this question
+                if ($question['correct'] == $answers[$question_index]) {
             $correct_answers++;
         }
+            }
+            // If student didn't answer, it counts as wrong (no need to increment correct_answers)
     }
     
+        // Calculate percentage based on total questions (unanswered = wrong)
     $percentage = $total_questions > 0 ? ($correct_answers / $total_questions) * 100 : 0;
     
-    // Create attempt record only when submitting
-    try {
         // Get attempt number
         $attempt_number = $completed_attempts + 1;
         
         // Create new attempt record
         $create_stmt = $pdo->prepare("
-            INSERT INTO exam_attempts (exam_id, student_id, attempt_number, start_time, end_time, score, total_questions, percentage, status) 
-            VALUES (?, ?, ?, NOW(), NOW(), ?, ?, ?, 'completed')
+            INSERT INTO exam_attempts (exam_id, student_id, attempt_number, start_time, end_time, score, total_questions, percentage, status, is_auto_submitted, answered_questions) 
+            VALUES (?, ?, ?, NOW(), NOW(), ?, ?, ?, 'completed', ?, ?)
         ");
-        $create_stmt->execute([$exam_id, $_SESSION['user_id'], $attempt_number, $correct_answers, $total_questions, $percentage]);
+        $create_stmt->execute([$exam_id, $_SESSION['user_id'], $attempt_number, $correct_answers, $total_questions, $percentage, 0, $answered_questions]);
         
         $attempt_id = $pdo->lastInsertId();
         
-        // Save individual answers
-        foreach ($answers as $question_index => $student_answer) {
-            $question_id = $questions[$question_index]['id'];
-            $is_correct = isset($questions[$question_index]) && $questions[$question_index]['correct'] == $student_answer;
+        // Save individual answers - include unanswered questions as wrong
+        foreach ($questions as $question_index => $question) {
+            $question_id = $question['id'];
+            $student_answer = isset($answers[$question_index]) ? $answers[$question_index] : '';
+            $is_correct = isset($answers[$question_index]) && $question['correct'] == $answers[$question_index];
+            
             $answer_stmt = $pdo->prepare("
                 INSERT INTO student_answers (attempt_id, question_id, answer, is_correct) 
                 VALUES (?, ?, ?, ?)
@@ -187,11 +228,79 @@ if (isset($_POST['submit_exam'])) {
             $answer_stmt->execute([$attempt_id, $question_id, $student_answer, $is_correct]);
         }
         
-        header("Location: results.php?attempt_id=" . $attempt_id);
-        exit();
-    } catch (PDOException $e) {
-        $error = "Error submitting exam: " . $e->getMessage();
+        echo json_encode([
+            'success' => true, 
+            'attempt_id' => $attempt_id, 
+            'message' => 'Exam submitted successfully'
+        ]);
+        
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
     }
+        exit();
+}
+
+// Handle auto-submission via AJAX
+if (isset($_POST['auto_submit_exam'])) {
+    header('Content-Type: application/json');
+    
+    $answers = $_POST['answers'] ?? [];
+    
+    try {
+        // Use direct submission (more reliable than API call)
+        $correct_answers = 0;
+        $total_questions = count($questions);
+        $answered_questions = count($answers);
+        
+        // Calculate score - unanswered questions count as wrong
+        foreach ($questions as $question_index => $question) {
+            if (isset($answers[$question_index])) {
+                // Student answered this question
+                if ($question['correct'] == $answers[$question_index]) {
+                    $correct_answers++;
+                }
+            }
+            // If student didn't answer, it counts as wrong (no need to increment correct_answers)
+        }
+        
+        // Calculate percentage based on total questions (unanswered = wrong)
+        $percentage = $total_questions > 0 ? ($correct_answers / $total_questions) * 100 : 0;
+        
+        // Get attempt number
+        $attempt_number = $completed_attempts + 1;
+        
+        // Create new attempt record
+        $create_stmt = $pdo->prepare("
+            INSERT INTO exam_attempts (exam_id, student_id, attempt_number, start_time, end_time, score, total_questions, percentage, status, is_auto_submitted, answered_questions) 
+            VALUES (?, ?, ?, NOW(), NOW(), ?, ?, ?, 'completed', ?, ?)
+        ");
+        $create_stmt->execute([$exam_id, $_SESSION['user_id'], $attempt_number, $correct_answers, $total_questions, $percentage, 1, $answered_questions]);
+        
+        $attempt_id = $pdo->lastInsertId();
+        
+        // Save individual answers - include unanswered questions as wrong
+        foreach ($questions as $question_index => $question) {
+            $question_id = $question['id'];
+            $student_answer = isset($answers[$question_index]) ? $answers[$question_index] : '';
+            $is_correct = isset($answers[$question_index]) && $question['correct'] == $answers[$question_index];
+            
+            $answer_stmt = $pdo->prepare("
+                INSERT INTO student_answers (attempt_id, question_id, answer, is_correct) 
+                VALUES (?, ?, ?, ?)
+            ");
+            $answer_stmt->execute([$attempt_id, $question_id, $student_answer, $is_correct]);
+        }
+        
+        echo json_encode([
+            'success' => true, 
+            'attempt_id' => $attempt_id, 
+            'message' => 'Exam automatically submitted due to time expiration'
+        ]);
+        
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
+    }
+    exit();
 }
 
 // Fallback function for generating questions (only used if database fetch fails)
@@ -563,6 +672,30 @@ function generateCategoryQuestions($category_name) {
                 font-size: 20px;
             }
         }
+        
+        .dashboard-icon {
+            color: #ff6b35;
+        }
+        
+        .exam-icon {
+            color: #4a90e2;
+        }
+        
+        .result-icon {
+            color: #7ed321;
+        }
+        
+        .recommendation-icon {
+            color: #ff6b35;
+        }
+        
+        .settings-icon {
+            color: #9013fe;
+        }
+        
+        .logout-icon {
+            color: #dc3545;
+        }
     </style>
 </head>
 <body>
@@ -648,7 +781,7 @@ function generateCategoryQuestions($category_name) {
                 <?php endforeach; ?>
                 
                 <div class="submit-section">
-                    <button type="submit" name="submit_exam" class="btn" id="submit-btn">
+                    <button type="button" class="btn" id="submit-btn" onclick="submitExam()">
                         <i class="fas fa-paper-plane"></i> Submit Exam
                     </button>
                     <p style="margin-top: 16px; color: var(--text-secondary); font-size: 14px;">
@@ -687,7 +820,7 @@ function generateCategoryQuestions($category_name) {
             // If time has already expired, submit immediately
             if (timeRemaining <= 0) {
                 localStorage.removeItem(storageKey);
-                document.getElementById('exam-form').submit();
+                autoSubmitExam();
                 return;
             }
             
@@ -709,9 +842,9 @@ function generateCategoryQuestions($category_name) {
             let timeRemaining = totalDuration - elapsed;
             
             if (timeRemaining <= 0) {
-                // Time's up - auto submit
+                // Time's up - auto submit via AJAX
                 localStorage.removeItem(storageKey);
-                document.getElementById('exam-form').submit();
+                autoSubmitExam();
                 return;
             }
             
@@ -727,6 +860,419 @@ function generateCategoryQuestions($category_name) {
             } else {
                 timerDisplay.style.color = 'white';
             }
+        }
+        
+        // Auto-submit exam function
+        function autoSubmitExam() {
+            // Collect all answers
+            const answers = {};
+            document.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+                const questionIndex = radio.name.replace('answers[', '').replace(']', '');
+                answers[questionIndex] = radio.value;
+            });
+            
+            // Show auto-submit message
+            timerDisplay.textContent = 'TIME UP!';
+            timerDisplay.style.color = '#ff0000';
+            timerDisplay.style.fontWeight = 'bold';
+            
+            // Disable form
+            document.querySelectorAll('input[type="radio"]').forEach(radio => {
+                radio.disabled = true;
+            });
+            document.getElementById('submit-btn').disabled = true;
+            document.getElementById('submit-btn').innerHTML = '<i class="fas fa-clock"></i> Auto-Submitted';
+            
+            // Submit via AJAX
+            const formData = new FormData();
+            formData.append('auto_submit_exam', '1');
+            
+            // Add answers as individual form fields
+            Object.keys(answers).forEach(key => {
+                formData.append(`answers[${key}]`, answers[key]);
+            });
+            
+            fetch(window.location.href, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Show modern success message with white background
+                    const message = document.createElement('div');
+                    message.innerHTML = `
+                        <div style="
+                            position: fixed; 
+                            top: 0; 
+                            left: 0; 
+                            width: 100%; 
+                            height: 100%; 
+                            background: rgba(0,0,0,0.8); 
+                            z-index: 10000; 
+                            display: flex; 
+                            align-items: center; 
+                            justify-content: center;
+                            animation: fadeIn 0.3s ease-in-out;
+                        ">
+                            <div style="
+                                background: white;
+                                color: #333; 
+                                padding: 40px 50px; 
+                                border-radius: 20px; 
+                                text-align: center; 
+                                box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+                                max-width: 400px;
+                                width: 90%;
+                                animation: slideUp 0.4s ease-out;
+                            ">
+                                <div style="
+                                    width: 80px; 
+                                    height: 80px; 
+                                    background: #fef3c7; 
+                                    border-radius: 50%; 
+                                    display: flex; 
+                                    align-items: center; 
+                                    justify-content: center; 
+                                    margin: 0 auto 20px;
+                                    animation: pulse 2s infinite;
+                                ">
+                                    <i class="fas fa-clock" style="font-size: 32px; color: #f59e0b;"></i>
+                                </div>
+                                <h3 style="margin: 0 0 10px; font-size: 24px; font-weight: 600; color: #111827;">Time's Up!</h3>
+                                <p style="margin: 0 0 20px; font-size: 16px; color: #6b7280;">Your exam has been automatically submitted</p>
+                                <div style="
+                                    background: #f9fafb; 
+                                    padding: 15px; 
+                                    border-radius: 10px; 
+                                    margin-bottom: 20px;
+                                    border: 1px solid #e5e7eb;
+                                ">
+                                    <div style="font-size: 14px; color: #6b7280;">Redirecting to results in</div>
+                                    <div id="countdown" style="font-size: 20px; font-weight: bold; margin-top: 5px; color: #111827;">3</div>
+                                </div>
+                            </div>
+                        </div>
+                        <style>
+                            @keyframes fadeIn {
+                                from { opacity: 0; }
+                                to { opacity: 1; }
+                            }
+                            @keyframes slideUp {
+                                from { transform: translateY(50px); opacity: 0; }
+                                to { transform: translateY(0); opacity: 1; }
+                            }
+                            @keyframes pulse {
+                                0%, 100% { transform: scale(1); }
+                                50% { transform: scale(1.05); }
+                            }
+                        </style>
+                    `;
+                    document.body.appendChild(message);
+                    
+                    // Countdown timer
+                    let countdown = 3;
+                    const countdownElement = document.getElementById('countdown');
+                    const countdownInterval = setInterval(() => {
+                        countdown--;
+                        countdownElement.textContent = countdown;
+                        if (countdown <= 0) {
+                            clearInterval(countdownInterval);
+                        }
+                    }, 1000);
+                    
+                    // Redirect to results after 3 seconds
+                    setTimeout(() => {
+                        window.location.href = 'results.php?attempt_id=' + data.attempt_id;
+                    }, 3000);
+                } else {
+                    console.error('Auto-submit error:', data);
+                    let errorMsg = 'Error auto-submitting exam: ' + (data.message || data.error || 'Unknown error');
+                    if (data.debug) {
+                        errorMsg += '\n\nDebug info:\n' + JSON.stringify(data.debug, null, 2);
+                    }
+                    alert(errorMsg);
+                }
+            })
+            .catch(error => {
+                console.error('Network error:', error);
+                alert('Network error auto-submitting exam. Please try submitting manually.');
+            });
+        }
+        
+        // Manual submission function
+        function submitExam() {
+            // Show confirmation dialog first
+            const answers = {};
+            document.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+                const questionIndex = radio.name.replace('answers[', '').replace(']', '');
+                answers[questionIndex] = radio.value;
+            });
+            
+            const totalQuestions = document.querySelectorAll('.question-container').length;
+            const answeredQuestions = Object.keys(answers).length;
+            const unansweredQuestions = totalQuestions - answeredQuestions;
+            
+            // Show confirmation popup
+            const confirmMessage = document.createElement('div');
+            confirmMessage.innerHTML = `
+                <div style="
+                    position: fixed; 
+                    top: 0; 
+                    left: 0; 
+                    width: 100%; 
+                    height: 100%; 
+                    background: rgba(0,0,0,0.8); 
+                    z-index: 10000; 
+                    display: flex; 
+                    align-items: center; 
+                    justify-content: center;
+                    animation: fadeIn 0.3s ease-in-out;
+                ">
+                    <div style="
+                        background: white;
+                        color: #333; 
+                        padding: 40px 50px; 
+                        border-radius: 20px; 
+                        text-align: center; 
+                        box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+                        max-width: 450px;
+                        width: 90%;
+                        animation: slideUp 0.4s ease-out;
+                    ">
+                        <div style="
+                            width: 80px; 
+                            height: 80px; 
+                            background: #f3f4f6; 
+                            border-radius: 50%; 
+                            display: flex; 
+                            align-items: center; 
+                            justify-content: center; 
+                            margin: 0 auto 20px;
+                            border: 3px solid #e5e7eb;
+                        ">
+                            <i class="fas fa-question-circle" style="font-size: 32px; color: #6b7280;"></i>
+                        </div>
+                        <h3 style="margin: 0 0 15px; font-size: 24px; font-weight: 600; color: #111827;">Confirm Submission</h3>
+                        <p style="margin: 0 0 20px; font-size: 16px; color: #6b7280;">Are you sure you want to submit your exam?</p>
+                        
+                        <div style="
+                            background: #f9fafb; 
+                            padding: 20px; 
+                            border-radius: 12px; 
+                            margin-bottom: 25px;
+                            border: 1px solid #e5e7eb;
+                        ">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                                <span style="color: #374151;">Total Questions:</span>
+                                <span style="font-weight: 600; color: #111827;">${totalQuestions}</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                                <span style="color: #374151;">Answered:</span>
+                                <span style="font-weight: 600; color: #10b981;">${answeredQuestions}</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between;">
+                                <span style="color: #374151;">Unanswered:</span>
+                                <span style="font-weight: 600; color: #ef4444;">${unansweredQuestions}</span>
+                            </div>
+                        </div>
+                        
+                        <div style="display: flex; gap: 15px; justify-content: center;">
+                            <button onclick="cancelSubmission()" style="
+                                background: #f3f4f6; 
+                                color: #374151; 
+                                border: none; 
+                                padding: 12px 24px; 
+                                border-radius: 10px; 
+                                font-weight: 600; 
+                                cursor: pointer;
+                                transition: all 0.2s;
+                            " onmouseover="this.style.background='#e5e7eb'" onmouseout="this.style.background='#f3f4f6'">
+                                <i class="fas fa-times"></i> Cancel
+                            </button>
+                            <button onclick="confirmSubmission()" style="
+                                background: #10b981; 
+                                color: white; 
+                                border: none; 
+                                padding: 12px 24px; 
+                                border-radius: 10px; 
+                                font-weight: 600; 
+                                cursor: pointer;
+                                transition: all 0.2s;
+                            " onmouseover="this.style.background='#059669'" onmouseout="this.style.background='#10b981'">
+                                <i class="fas fa-check"></i> Submit
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <style>
+                    @keyframes fadeIn {
+                        from { opacity: 0; }
+                        to { opacity: 1; }
+                    }
+                    @keyframes slideUp {
+                        from { transform: translateY(50px); opacity: 0; }
+                        to { transform: translateY(0); opacity: 1; }
+                    }
+                </style>
+            `;
+            document.body.appendChild(confirmMessage);
+            
+            // Store answers globally for confirmation
+            window.pendingAnswers = answers;
+        }
+        
+        // Cancel submission function
+        function cancelSubmission() {
+            // Remove confirmation popup
+            const confirmPopup = document.querySelector('div[style*="position: fixed"]');
+            if (confirmPopup) {
+                confirmPopup.remove();
+            }
+        }
+        
+        // Confirm submission function
+        function confirmSubmission() {
+            // Remove confirmation popup
+            const confirmPopup = document.querySelector('div[style*="position: fixed"]');
+            if (confirmPopup) {
+                confirmPopup.remove();
+            }
+            
+            const answers = window.pendingAnswers || {};
+            
+            // Disable form
+            document.querySelectorAll('input[type="radio"]').forEach(radio => {
+                radio.disabled = true;
+            });
+            document.getElementById('submit-btn').disabled = true;
+            document.getElementById('submit-btn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
+            
+            // Submit via AJAX
+            const formData = new FormData();
+            formData.append('submit_exam', '1');
+            
+            // Add answers as individual form fields
+            Object.keys(answers).forEach(key => {
+                formData.append(`answers[${key}]`, answers[key]);
+            });
+            
+            fetch(window.location.href, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Show modern success message with white background
+                    const message = document.createElement('div');
+                    message.innerHTML = `
+                        <div style="
+                            position: fixed; 
+                            top: 0; 
+                            left: 0; 
+                            width: 100%; 
+                            height: 100%; 
+                            background: rgba(0,0,0,0.8); 
+                            z-index: 10000; 
+                            display: flex; 
+                            align-items: center; 
+                            justify-content: center;
+                            animation: fadeIn 0.3s ease-in-out;
+                        ">
+                            <div style="
+                                background: white;
+                                color: #333; 
+                                padding: 40px 50px; 
+                                border-radius: 20px; 
+                                text-align: center; 
+                                box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+                                max-width: 400px;
+                                width: 90%;
+                                animation: slideUp 0.4s ease-out;
+                            ">
+                                <div style="
+                                    width: 80px; 
+                                    height: 80px; 
+                                    background: #dcfce7; 
+                                    border-radius: 50%; 
+                                    display: flex; 
+                                    align-items: center; 
+                                    justify-content: center; 
+                                    margin: 0 auto 20px;
+                                    animation: pulse 2s infinite;
+                                ">
+                                    <i class="fas fa-check-circle" style="font-size: 32px; color: #10b981;"></i>
+                                </div>
+                                <h3 style="margin: 0 0 10px; font-size: 24px; font-weight: 600; color: #111827;">Exam Submitted!</h3>
+                                <p style="margin: 0 0 20px; font-size: 16px; color: #6b7280;">Your answers have been successfully submitted</p>
+                                <div style="
+                                    background: #f9fafb; 
+                                    padding: 15px; 
+                                    border-radius: 10px; 
+                                    margin-bottom: 20px;
+                                    border: 1px solid #e5e7eb;
+                                ">
+                                    <div style="font-size: 14px; color: #6b7280;">Redirecting to results in</div>
+                                    <div id="countdown-manual" style="font-size: 20px; font-weight: bold; margin-top: 5px; color: #111827;">3</div>
+                                </div>
+                            </div>
+                        </div>
+                        <style>
+                            @keyframes fadeIn {
+                                from { opacity: 0; }
+                                to { opacity: 1; }
+                            }
+                            @keyframes slideUp {
+                                from { transform: translateY(50px); opacity: 0; }
+                                to { transform: translateY(0); opacity: 1; }
+                            }
+                            @keyframes pulse {
+                                0%, 100% { transform: scale(1); }
+                                50% { transform: scale(1.05); }
+                            }
+                        </style>
+                    `;
+                    document.body.appendChild(message);
+                    
+                    // Countdown timer
+                    let countdown = 3;
+                    const countdownElement = document.getElementById('countdown-manual');
+                    const countdownInterval = setInterval(() => {
+                        countdown--;
+                        countdownElement.textContent = countdown;
+                        if (countdown <= 0) {
+                            clearInterval(countdownInterval);
+                        }
+                    }, 1000);
+                    
+                    // Redirect to results after 3 seconds
+                    setTimeout(() => {
+                        window.location.href = 'results.php?attempt_id=' + data.attempt_id;
+                    }, 3000);
+                } else {
+                    console.error('Submit error:', data);
+                    alert('Error submitting exam: ' + (data.message || 'Unknown error'));
+                    
+                    // Re-enable form
+                    document.querySelectorAll('input[type="radio"]').forEach(radio => {
+                        radio.disabled = false;
+                    });
+                    document.getElementById('submit-btn').disabled = false;
+                    document.getElementById('submit-btn').innerHTML = '<i class="fas fa-paper-plane"></i> Submit Exam';
+                }
+            })
+            .catch(error => {
+                console.error('Network error:', error);
+                alert('Network error submitting exam. Please try again.');
+                
+                // Re-enable form
+                document.querySelectorAll('input[type="radio"]').forEach(radio => {
+                    radio.disabled = false;
+                });
+                document.getElementById('submit-btn').disabled = false;
+                document.getElementById('submit-btn').innerHTML = '<i class="fas fa-paper-plane"></i> Submit Exam';
+            });
         }
         
         // Initialize timer

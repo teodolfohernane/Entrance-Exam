@@ -179,30 +179,40 @@ try {
         <!-- Main Content -->
         <main class="flex-1 flex flex-col bg-gray-50">
             <!-- Top Navigation -->
-            <header class="sticky top-0 z-20 bg-white border-b border-gray-200">
-                <div class="px-6 py-4 flex items-center justify-between">
-                    <div class="flex items-center gap-4">
-                        <button id="sidebarToggle" class="md:hidden inline-flex items-center justify-center h-10 w-10 rounded-lg bg-gray-100 text-gray-600">≡</button>
-                        <div>
-                            <h1 class="text-2xl font-bold text-gray-900">Category Management</h1>
-                            <p class="text-gray-600">Manage question categories for each strand</p>
+            <header class="bg-white shadow-sm border-b border-gray-200">
+                <div class="px-6 py-4">
+                    <div class="flex items-center justify-end">
+                        <div class="flex items-center space-x-4">
+                            <div class="relative">
+                                <button id="profileDropdownBtn" class="flex items-center space-x-2 hover:bg-gray-50 rounded-lg px-2 py-1 transition-colors">
+                                    <img src="<?php echo $__itProfileImg; ?>" 
+                                         alt="Profile" class="w-8 h-8 rounded-full">
+                                    <span class="text-sm font-medium text-gray-700"><?php echo htmlspecialchars($__itDisplayName); ?></span>
+                                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                    </svg>
+                                </button>
+                                
+                                <!-- Dropdown Menu -->
+                                <div id="profileDropdown" class="hidden absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg border border-gray-200 z-50">
+                                    <div class="py-1">
+                                        <a href="account_settings.view.php" class="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors">
+                                            <svg class="w-4 h-4 mr-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                            </svg>
+                                            Settings
+                                        </a>
+                                        <a href="../../logout.php" class="flex items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors">
+                                            <svg class="w-4 h-4 mr-3 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                                            </svg>
+                                            Logout
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <button class="h-10 w-10 rounded-full bg-white border border-gray-200 flex items-center justify-center text-yellow-500 shadow-sm relative">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5"><path d="M12 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 006 14h12a1 1 0 00.707-1.707L18 11.586V8a6 6 0 00-6-6zm0 20a3 3 0 01-3-3h6a3 3 0 01-3 3z"/></svg>
-                            <span class="absolute -top-1 -right-1 h-4 w-4 bg-yellow-500 rounded-full text-xs text-white flex items-center justify-center">2</span>
-                        </button>
-                        <?php if (!empty($__itProfileImg)): ?>
-                            <div class="h-10 w-10 rounded-full overflow-hidden border-2 border-white shadow-sm">
-                                <img src="<?php echo htmlspecialchars($__itProfileImg); ?>" 
-                                     alt="Profile" class="w-full h-full object-cover">
-                            </div>
-                        <?php else: ?>
-                            <div class="h-10 w-10 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center text-white font-medium shadow-sm">
-                                <?php echo strtoupper(substr($__itDisplayName, 0, 1)); ?>
-                            </div>
-                        <?php endif; ?>
                     </div>
                 </div>
             </header>
@@ -475,6 +485,21 @@ try {
                     alertContent.appendChild(closeButton);
                 }
             });
+        });
+        // Profile Dropdown Toggle
+        document.getElementById('profileDropdownBtn').addEventListener('click', function(e) {
+            e.stopPropagation();
+            const dropdown = document.getElementById('profileDropdown');
+            dropdown.classList.toggle('hidden');
+        });
+
+        // Close dropdown when clicking outside
+        document.addEventListener('click', function(e) {
+            const dropdown = document.getElementById('profileDropdown');
+            const button = document.getElementById('profileDropdownBtn');
+            if (!button.contains(e.target) && !dropdown.contains(e.target)) {
+                dropdown.classList.add('hidden');
+            }
         });
     </script>
 </body>

@@ -6,22 +6,44 @@ require_once __DIR__ . '/../../config/database.php';
 if (session_status() === PHP_SESSION_NONE) { @session_start(); }
 
 // Resolve current user's display name and profile image
-$__itDisplayName = isset($_SESSION['admin_name']) ? (string)$_SESSION['admin_name'] : 'User';
+$__itDisplayName = 'Admin';
 $__itProfileImg = '';
-try {
-    $uid = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : (isset($_SESSION['admin_id']) ? (int)$_SESSION['admin_id'] : 0);
-    if ($uid > 0) {
+
+// Try multiple session variable names and database lookup
+$uid = 0;
+if (isset($_SESSION['user_id'])) {
+    $uid = (int)$_SESSION['user_id'];
+} elseif (isset($_SESSION['admin_id'])) {
+    $uid = (int)$_SESSION['admin_id'];
+} elseif (isset($_SESSION['id'])) {
+    $uid = (int)$_SESSION['id'];
+}
+
+// Try to get name from session first
+if (isset($_SESSION['name']) && !empty($_SESSION['name'])) {
+    $__itDisplayName = (string)$_SESSION['name'];
+} elseif (isset($_SESSION['admin_name']) && !empty($_SESSION['admin_name'])) {
+    $__itDisplayName = (string)$_SESSION['admin_name'];
+}
+
+// Always try to get from database if we have a user ID
+if ($uid > 0) {
+    try {
         $s = $pdo->prepare('SELECT name, profile_photo FROM users WHERE id = ?');
         $s->execute([$uid]);
         if ($r = $s->fetch(PDO::FETCH_ASSOC)) {
-            if (!empty($r['name'])) { $__itDisplayName = (string)$r['name']; }
+            if (!empty($r['name'])) { 
+                $__itDisplayName = (string)$r['name']; 
+            }
             $photo = (string)($r['profile_photo'] ?? '');
             if ($photo !== '') {
                 $__itProfileImg = (preg_match('/^(\.\.\/|\/)/', $photo)) ? $photo : ('../../uploads/profile_photos/' . $photo);
             }
         }
+    } catch (Throwable $e) {
+        // Fallback to session or default
     }
-} catch (Throwable $e) {}
+}
 if ($__itProfileImg === '') {
     $__itProfileImg = 'https://ui-avatars.com/api/?background=E2F7E1&color=2E7D32&name=' . urlencode($__itDisplayName);
 }
@@ -37,78 +59,82 @@ function fetchCount(PDO $pdo, string $sql, array $params = []): int {
     }
 }
 
-// Overview metrics
-$totalUsers = fetchCount($pdo, 'SELECT COUNT(*) FROM users');
-$totalTickets = fetchCount($pdo, 'SELECT COUNT(*) FROM tickets');
-$totalServers = fetchCount($pdo, 'SELECT COUNT(*) FROM servers');
+// Overview metrics for exam system
+$totalStrands = fetchCount($pdo, 'SELECT COUNT(*) FROM strands');
+$totalStudents = fetchCount($pdo, 'SELECT COUNT(*) FROM users WHERE user_type = "student"');
 
-// Best effort active sessions (optional sessions table)
-$activeSessions = 0;
+// Total exams taken all time
+$totalExamsAllTime = fetchCount($pdo, 'SELECT COUNT(*) FROM exam_attempts WHERE status = "completed"');
+
+// Daily exams taken
+$totalExamsDaily = fetchCount($pdo, 'SELECT COUNT(*) FROM exam_attempts WHERE status = "completed" AND DATE(created_at) = CURDATE()');
+
+// Weekly exams taken
+$totalExamsWeekly = fetchCount($pdo, 'SELECT COUNT(*) FROM exam_attempts WHERE status = "completed" AND YEARWEEK(created_at) = YEARWEEK(NOW())');
+
+// Monthly exams taken
+$totalExamsMonthly = fetchCount($pdo, 'SELECT COUNT(*) FROM exam_attempts WHERE status = "completed" AND YEAR(created_at) = YEAR(NOW()) AND MONTH(created_at) = MONTH(NOW())');
+
+// Exam results (Passed vs Failed)
+$passedCount = 0;
+$failedCount = 0;
 try {
-    $stmt = $pdo->query("SELECT COUNT(*) FROM sessions WHERE last_activity >= (NOW() - INTERVAL 15 MINUTE)");
-    $activeSessions = (int) $stmt->fetchColumn();
+    $stmt = $pdo->query("
+        SELECT 
+            COUNT(CASE WHEN ea.percentage >= e.passing_score THEN 1 END) as passed,
+            COUNT(CASE WHEN ea.percentage < e.passing_score THEN 1 END) as failed
+        FROM exam_attempts ea
+        JOIN exams e ON ea.exam_id = e.id
+        WHERE ea.status = 'completed'
+    ");
+    $result = $stmt->fetch(PDO::FETCH_ASSOC);
+    $passedCount = (int) ($result['passed'] ?? 0);
+    $failedCount = (int) ($result['failed'] ?? 0);
 } catch (Throwable $e) {
-    $activeSessions = 0; // Fallback if sessions table does not exist
+    $passedCount = 0;
+    $failedCount = 0;
 }
 
-// Tickets status distribution (Resolved vs Pending)
-$resolvedCount = 0; $pendingCount = 0;
+// Result summary data
+$resultSummary = [];
 try {
-    $stmt = $pdo->query("SELECT status, COUNT(*) as c FROM tickets GROUP BY status");
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $row) {
-        $status = strtolower((string)($row['status'] ?? ''));
-        $count = (int) $row['c'];
-        if (in_array($status, ['resolved', 'closed', 'done', 'completed'], true)) {
-            $resolvedCount += $count;
-        } else {
-            // Treat everything else as pending/open
-            $pendingCount += $count;
-        }
-    }
+    $stmt = $pdo->query("
+        SELECT 
+            s.name as strand_name,
+            COUNT(ea.id) as total_attempts,
+            COUNT(CASE WHEN ea.percentage >= e.passing_score THEN 1 END) as passed,
+            COUNT(CASE WHEN ea.percentage < e.passing_score THEN 1 END) as failed,
+            AVG(ea.percentage) as avg_score
+        FROM exam_attempts ea
+        JOIN exams e ON ea.exam_id = e.id
+        LEFT JOIN strands s ON e.strand_id = s.id
+        WHERE ea.status = 'completed'
+        GROUP BY s.id, s.name
+        ORDER BY total_attempts DESC
+    ");
+    $resultSummary = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
-    // leave defaults
+    $resultSummary = [];
 }
 
-// Server resource usage (labels + cpu + memory)
-$serverLabels = [];
-$serverCpu = [];
-$serverMem = [];
+// Daily exam activity for chart
+$dailyActivity = [];
 try {
-    $stmt = $pdo->query("SELECT name, cpu_usage, memory_usage FROM servers ORDER BY name LIMIT 10");
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $serverLabels[] = (string) $row['name'];
-        $serverCpu[] = (float) $row['cpu_usage'];
-        $serverMem[] = (float) $row['memory_usage'];
-    }
+    $stmt = $pdo->query("
+        SELECT 
+            DATE(created_at) as exam_date,
+            COUNT(*) as total_attempts,
+            COUNT(CASE WHEN ea.percentage >= e.passing_score THEN 1 END) as passed,
+            COUNT(CASE WHEN ea.percentage < e.passing_score THEN 1 END) as failed
+        FROM exam_attempts ea
+        JOIN exams e ON ea.exam_id = e.id
+        WHERE ea.status = 'completed' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+        GROUP BY DATE(created_at)
+        ORDER BY exam_date DESC
+    ");
+    $dailyActivity = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
-}
-
-// User distribution by department
-$deptLabels = [];
-$deptCounts = [];
-try {
-    $stmt = $pdo->query("SELECT department, COUNT(*) as c FROM users GROUP BY department ORDER BY c DESC LIMIT 10");
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $deptLabels[] = (string) ($row['department'] ?: 'Unknown');
-        $deptCounts[] = (int) $row['c'];
-    }
-} catch (Throwable $e) {
-}
-
-// Latest tickets (table)
-$latestTickets = [];
-try {
-    $stmt = $pdo->query(
-        "SELECT t.id, u.name AS user_name, t.issue, t.status, t.created_at
-         FROM tickets t
-         LEFT JOIN users u ON u.id = t.user_id
-         ORDER BY t.created_at DESC, t.id DESC
-         LIMIT 10"
-    );
-    $latestTickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (Throwable $e) {
-    $latestTickets = [];
+    $dailyActivity = [];
 }
 ?>
 <!DOCTYPE html>
@@ -117,569 +143,369 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/png" href="/projectasset/assets/img/corp.jpg">
-    <title>IT Department Dashboard</title>
-    <!-- TailwindCSS CDN -->
+    <title>Admin Dashboard - Exam System</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {}
-            }
-        };
-    </script>
-    <!-- Chart.js CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
-        /* Light palette to closely match provided screenshot */
-        :root { --bg: #f6f9fc; --surface: #ffffff; --text: #1f2937; --muted: #8a94a6; --accent: #43a047; }
-
-        /* Scrollbar (subtle) */
-        ::-webkit-scrollbar { width: 10px; height: 10px; }
-        ::-webkit-scrollbar-thumb { background: rgba(100,116,139,.35); border-radius: 9999px; }
-        ::-webkit-scrollbar-track { background: transparent; }
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .card-hover {
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
     </style>
 </head>
-<body class="min-h-screen bg-[#f5f7fb] text-[#0f172a]">
-    <div class="flex min-h-screen">
+<body class="bg-gray-50">
+    <div class="flex h-screen">
         <!-- Sidebar -->
-        <?php include __DIR__ . '/includes/sidebar.php'; ?>
-
-        <!-- Main -->
-        <main class="flex-1 flex flex-col bg-gray-50">
-            <!-- Topbar -->
-            <header class="sticky top-0 z-20 bg-white border-b border-gray-200">
-                <div class="px-6 py-4 flex items-center justify-between">
-                    <button id="sidebarToggle" class="md:hidden inline-flex items-center justify-center h-10 w-10 rounded-lg bg-gray-100 text-gray-600">≡</button>
-                    <div class="ml-auto flex items-center gap-3">
-                        <button class="h-10 w-10 rounded-full bg-white border border-gray-200 flex items-center justify-center text-yellow-500 shadow-sm relative">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5"><path d="M12 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 006 14h12a1 1 0 00.707-1.707L18 11.586V8a6 6 0 00-6-6zm0 20a3 3 0 01-3-3h6a3 3 0 01-3 3z"/></svg>
-                            <span class="absolute -top-1 -right-1 h-4 w-4 bg-yellow-500 rounded-full text-xs text-white flex items-center justify-center">2</span>
+        <?php include 'includes/sidebar.php'; ?>
+        
+        <!-- Main Content -->
+        <div class="flex-1 flex flex-col overflow-hidden">
+            <!-- Header -->
+            <header class="bg-white shadow-sm border-b border-gray-200">
+                <div class="px-6 py-4">
+                    <div class="flex items-center justify-end">
+                        <div class="flex items-center space-x-4">
+                            <div class="relative">
+                                <button id="profileDropdownBtn" class="flex items-center space-x-2 hover:bg-gray-50 rounded-lg px-2 py-1 transition-colors">
+                                    <img src="<?php echo $__itProfileImg; ?>" 
+                                         alt="Profile" class="w-8 h-8 rounded-full">
+                                    <span class="text-sm font-medium text-gray-700"><?php echo htmlspecialchars($__itDisplayName); ?></span>
+                                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                    </svg>
                         </button>
-                        <?php if (!empty($__itProfileImg)): ?>
-                            <div class="h-10 w-10 rounded-full overflow-hidden border-2 border-white shadow-sm">
-                                <img src="<?php echo htmlspecialchars($__itProfileImg); ?>" 
-                                     alt="Profile" class="w-full h-full object-cover">
+                                
+                                <!-- Dropdown Menu -->
+                                <div id="profileDropdown" class="hidden absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg border border-gray-200 z-50">
+                                    <div class="py-1">
+                                        <a href="account_settings.view.php" class="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors">
+                                            <svg class="w-4 h-4 mr-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                            </svg>
+                                            Settings
+                                        </a>
+                                        <a href="../../logout.php" class="flex items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors">
+                                            <svg class="w-4 h-4 mr-3 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                                            </svg>
+                                            Logout
+                                        </a>
+                                    </div>
+                                </div>
                             </div>
-                        <?php else: ?>
-                            <div class="h-10 w-10 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center text-white font-medium shadow-sm">
-                                <?php echo strtoupper(substr($__itDisplayName, 0, 1)); ?>
                 </div>
-                        <?php endif; ?>
                 </div>
                 </div>
             </header>
 
-            <div class="px-6 py-6">
+            <!-- Main Content -->
+            <main class="flex-1 overflow-y-auto p-6">
                 <?php
                 $hero_title = 'Welcome, ' . htmlspecialchars($__itDisplayName);
-                $hero_subtitle = 'Manage Your Dashboard';
-                $hero_actions_html = '<button class="bg-white text-gray-800 px-6 py-2 rounded-lg font-medium hover:bg-gray-50 transition-colors">View All Exam</button>';
+                $hero_subtitle = 'Manage Your Exam System Dashboard';
+                $hero_actions_html = '<button class="bg-white text-gray-800 px-6 py-2 rounded-lg font-medium hover:bg-gray-50 transition-colors">View All Exams</button>';
                 $hero_right_image_src = '../../assets/gif/Angry Inside Out GIF by Disney Pixar.gif';
                 include __DIR__ . '/includes/hero_banner.php';
                 ?>
-                <!-- Overview Cards: Total Feedback, Total Messages, Total Notes -->
-                <?php
-                    // Attempt to pull live counts; fallback to 0 if tables unavailable
-                    $totalFeedback = fetchCount($pdo, 'SELECT COUNT(*) FROM feedback');
-                    if ($totalFeedback === 0) {
-                        try { $totalFeedback = (int)$pdo->query('SELECT COUNT(*) FROM feedbacks')->fetchColumn(); } catch (Throwable $e) {}
-                    }
-                    $totalMessages = 0;
-                    try { $totalMessages = (int)$pdo->query('SELECT COUNT(*) FROM messages')->fetchColumn(); } catch (Throwable $e) {}
-                    $totalNotes = 0;
-                    try { $totalNotes = (int)$pdo->query('SELECT COUNT(*) FROM notes')->fetchColumn(); } catch (Throwable $e) {}
-                ?>
                 <!-- Statistics Cards -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                    <!-- Total Feedback -->
-                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 mb-8">
+                    <!-- Total Strands -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                <div class="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-purple-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
                                     </svg>
                 </div>
-                                <span class="text-sm text-gray-600">Total Feedback</span>
+                                <span class="text-sm text-gray-600">Total Strands</span>
                             </div>
-                            <button class="text-gray-400 hover:text-gray-600">
-                                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path>
-                                </svg>
-                            </button>
                         </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalFeedback); ?></div>
-                        <div class="text-sm text-gray-500 mt-1">All time</div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalStrands); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">Available</div>
                 </div>
                 
-                    <!-- Total Messages -->
-                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+                    <!-- Total Students -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                                    <svg class="w-5 h-5 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/>
                                     </svg>
-                        </div>
-                                <span class="text-sm text-gray-600">Total Messages</span>
+                                </div>
+                                <span class="text-sm text-gray-600">Total Students</span>
                             </div>
-                            <button class="text-gray-400 hover:text-gray-600">
-                                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path>
-                                </svg>
-                            </button>
                         </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalMessages); ?></div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalStudents); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">Registered</div>
+                    </div>
+                    
+                    <!-- Total Exams All Time -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-green-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M3 3a1 1 0 000 2v8a2 2 0 002 2h2.586l-1.293 1.293a1 1 0 101.414 1.414L10 15.414l2.293 2.293a1 1 0 001.414-1.414L12.414 15H15a2 2 0 002-2V5a1 1 0 100-2H3zm11.707 4.707a1 1 0 00-1.414-1.414L10 9.586 8.707 8.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                                    </svg>
+                                </div>
+                                <span class="text-sm text-gray-600">Total Exams</span>
+                            </div>
+                        </div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsAllTime); ?></div>
                         <div class="text-sm text-gray-500 mt-1">All time</div>
                     </div>
 
-                    <!-- Total Notes -->
-                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+                    <!-- Daily Exams -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path>
+                                    <svg class="w-5 h-5 text-yellow-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
                                     </svg>
                 </div>
-                                <span class="text-sm text-gray-600">Total Notes</span>
+                                <span class="text-sm text-gray-600">Daily</span>
+                            </div>
+                        </div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsDaily); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">Today</div>
             </div>
-                            <button class="text-gray-400 hover:text-gray-600">
-                                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path>
+                    
+                    <!-- Weekly Exams -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-indigo-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
                                 </svg>
-                            </button>
+                                </div>
+                                <span class="text-sm text-gray-600">Weekly</span>
+                            </div>
                         </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalNotes); ?></div>
-                        <div class="text-sm text-gray-500 mt-1">All time</div>
-                        </div>
-                </section>
-
-                <!-- Notes Section -->
-                <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="text-lg font-semibold text-gray-900">Notes</h3>
-                        </div>
-                    <div class="text-gray-500 mb-6">
-                        <?php
-                        $notes = [];
-                        try {
-                            $notesStmt = $pdo->query("SELECT issue FROM tickets ORDER BY created_at DESC, id DESC LIMIT 7");
-                            while ($r = $notesStmt->fetch(PDO::FETCH_ASSOC)) {
-                                $notes[] = (string) $r['issue'];
-                            }
-                        } catch (Throwable $e) {}
-                        if (empty($notes)) {
-                            echo 'No notes yet.';
-                        } else {
-                            foreach ($notes as $n) {
-                                echo '<div class="mb-2">• ' . htmlspecialchars($n) . '</div>';
-                            }
-                        }
-                        ?>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsWeekly); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">This week</div>
                     </div>
-                    <button class="bg-green-500 text-white px-6 py-2 rounded-lg font-medium hover:bg-green-600 transition-colors">
-                        Add Note
-                    </button>
+                </div>
+                
+                <!-- Additional Cards Row -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    <!-- Monthly Exams -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-red-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
+                                    </svg>
+                                </div>
+                                <span class="text-sm text-gray-600">Monthly</span>
+                            </div>
+                        </div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsMonthly); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">This month</div>
+                    </div>
+
+                    <!-- Pass Rate -->
+                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
+                    <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                                    </svg>
+                                </div>
+                                <span class="text-sm text-gray-600">Pass Rate</span>
+                            </div>
+                        </div>
+                        <div class="text-3xl font-bold text-gray-900">
+                        <?php
+                            $totalAttempts = $passedCount + $failedCount;
+                            $passRate = $totalAttempts > 0 ? round(($passedCount / $totalAttempts) * 100, 1) : 0;
+                            echo $passRate . '%';
+                            ?>
+                        </div>
+                        <div class="text-sm text-gray-500 mt-1">Overall</div>
+                    </div>
                 </div>
 
-                <!-- Removed: Latest IT Support Tickets -->
+                <!-- Charts Row -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <!-- Exam Results Chart -->
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <h3 class="text-lg font-semibold text-gray-900 mb-4">Exam Results</h3>
+                        <div class="relative h-64">
+                            <canvas id="examResultsChart"></canvas>
+                        </div>
+                    </div>
+                    
+                    <!-- Daily Activity Chart -->
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <h3 class="text-lg font-semibold text-gray-900 mb-4">Daily Exam Activity (Last 7 Days)</h3>
+                        <div class="relative h-64">
+                            <canvas id="dailyActivityChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Result Summary Table -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <h3 class="text-lg font-semibold text-gray-900 mb-4">Result Summary by Strand</h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Strand</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Attempts</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Passed</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Failed</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pass Rate</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg Score</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <?php foreach ($resultSummary as $summary): ?>
+                                <tr>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                        <?php echo htmlspecialchars($summary['strand_name'] ?: 'Unknown'); ?>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                        <?php echo number_format($summary['total_attempts']); ?>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium">
+                                        <?php echo number_format($summary['passed']); ?>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-red-600 font-medium">
+                                        <?php echo number_format($summary['failed']); ?>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                        <?php 
+                                        $strandPassRate = $summary['total_attempts'] > 0 ? round(($summary['passed'] / $summary['total_attempts']) * 100, 1) : 0;
+                                        echo $strandPassRate . '%';
+                                        ?>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                        <?php echo round($summary['avg_score'], 1); ?>%
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
             </div>
         </main>
+        </div>
     </div>
     
     <script>
-        // Theme Toggle with persistence
-        const THEMES = ['theme-light', 'theme-dark', 'theme-yellowgreen'];
-        const themeToggleBtn = document.getElementById('themeToggle');
-        const themeLabel = document.getElementById('themeLabel');
-
-        function setTheme(theme) {
-            const html = document.documentElement;
-            THEMES.forEach(t => html.classList.remove(t));
-            html.classList.add(theme);
-            try { localStorage.setItem('it_theme', theme); } catch (e) {}
-            if (themeLabel) {
-                themeLabel.textContent = theme === 'theme-dark' ? 'Dark' : (theme === 'theme-yellowgreen' ? 'YellowGreen' : 'Light');
-            }
-        }
-
-        (function initTheme() {
-            const saved = localStorage.getItem('it_theme');
-            setTheme(saved && THEMES.includes(saved) ? saved : 'theme-light');
-        })();
-
-        if (themeToggleBtn) {
-            themeToggleBtn.addEventListener('click', () => {
-                const html = document.documentElement;
-                const current = THEMES.find(t => html.classList.contains(t)) || 'theme-light';
-                const nextIndex = (THEMES.indexOf(current) + 1) % THEMES.length;
-                setTheme(THEMES[nextIndex]);
-            });
-        }
-
-        // Charts data from PHP
-        const ticketsResolved = <?php echo json_encode($resolvedCount); ?>;
-        const ticketsPending = <?php echo json_encode($pendingCount); ?>;
-        const serverLabels = <?php echo json_encode($serverLabels); ?>;
-        const serverCpu = <?php echo json_encode($serverCpu); ?>;
-        const serverMem = <?php echo json_encode($serverMem); ?>;
-        const deptLabels = <?php echo json_encode($deptLabels); ?>;
-        const deptCounts = <?php echo json_encode($deptCounts); ?>;
-
-        // Tickets Bar Chart (guarded)
-        const ticketsBarEl = document.getElementById('ticketsBar');
-        if (ticketsBarEl) {
-        const ticketsBarCtx = ticketsBarEl.getContext('2d');
-        new Chart(ticketsBarCtx, {
-            type: 'bar',
+        // Exam Results Chart (Passed vs Failed)
+        const examResultsCtx = document.getElementById('examResultsChart').getContext('2d');
+        new Chart(examResultsCtx, {
+            type: 'doughnut',
             data: {
-                labels: ['Resolved', 'Pending'],
+                labels: ['Passed', 'Failed'],
                 datasets: [{
-                    label: 'Tickets',
-                    data: [ticketsResolved, ticketsPending],
-                    backgroundColor: ['rgba(34,197,94,0.6)', 'rgba(234,179,8,0.6)'],
-                    borderColor: ['rgb(22,163,74)', 'rgb(202,138,4)'],
-                    borderWidth: 1,
-                    borderRadius: 8,
+                    data: [<?php echo $passedCount; ?>, <?php echo $failedCount; ?>],
+                    backgroundColor: [
+                        '#10b981', // Green for passed
+                        '#ef4444'  // Red for failed
+                    ],
+                    borderColor: [
+                        '#059669',
+                        '#dc2626'
+                    ],
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            padding: 20,
+                            usePointStyle: true
+                        }
+                    }
+                    }
+                }
+            });
+
+        // Daily Activity Chart
+        const dailyActivityCtx = document.getElementById('dailyActivityChart').getContext('2d');
+        new Chart(dailyActivityCtx, {
+            type: 'line',
+            data: {
+                labels: [<?php echo implode(',', array_map(function($d) { return "'" . date('M j', strtotime($d['exam_date'])) . "'"; }, array_reverse($dailyActivity))); ?>],
+                datasets: [{
+                    label: 'Total Attempts',
+                    data: [<?php echo implode(',', array_map(function($d) { return $d['total_attempts']; }, array_reverse($dailyActivity))); ?>],
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }, {
+                    label: 'Passed',
+                    data: [<?php echo implode(',', array_map(function($d) { return $d['passed']; }, array_reverse($dailyActivity))); ?>],
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    tension: 0.4,
+                    fill: false
+                }, {
+                    label: 'Failed',
+                    data: [<?php echo implode(',', array_map(function($d) { return $d['failed']; }, array_reverse($dailyActivity))); ?>],
+                    borderColor: '#ef4444',
+                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                    tension: 0.4,
+                    fill: false
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                    y: { beginAtZero: true, grid: { color: 'rgba(100,116,139,.15)' } },
-                    x: { grid: { display: false } }
+                    y: {
+                        beginAtZero: true
+                    }
                 },
-                plugins: { legend: { display: false } }
-            }
-        });
-        }
-
-        // Server Line Chart (removed chart, guard in case canvas missing)
-        const serverLineEl = document.getElementById('serverLine');
-        if (serverLineEl) {
-            const serverLineCtx = serverLineEl.getContext('2d');
-            new Chart(serverLineCtx, {
-                type: 'line',
-                data: {
-                    labels: serverLabels.length ? serverLabels : ['No data'],
-                    datasets: [
-                        {
-                            label: 'CPU %',
-                            data: serverCpu.length ? serverCpu : [0],
-                            borderColor: 'rgb(59,130,246)',
-                            backgroundColor: 'rgba(59,130,246,0.2)',
-                            tension: 0.35,
-                            fill: true,
-                        },
-                        {
-                            label: 'Memory %',
-                            data: serverMem.length ? serverMem : [0],
-                            borderColor: 'rgb(16,185,129)',
-                            backgroundColor: 'rgba(16,185,129,0.2)',
-                            tension: 0.35,
-                            fill: true,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            padding: 20,
+                            usePointStyle: true
                         }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                        y: { beginAtZero: true, max: 100, grid: { color: 'rgba(100,116,139,.15)' } },
-                        x: { grid: { display: false } }
                     }
                 }
-            });
-        }
-
-        // Department Pie Chart (guarded)
-        const deptPieEl = document.getElementById('deptPie');
-        if (deptPieEl) {
-        const deptPieCtx = deptPieEl.getContext('2d');
-        new Chart(deptPieCtx, {
-            type: 'pie',
-            data: {
-                labels: deptLabels.length ? deptLabels : ['No data'],
-                datasets: [{
-                    label: 'Users',
-                    data: deptCounts.length ? deptCounts : [1],
-                    backgroundColor: [
-                        'rgba(59,130,246,0.7)',
-                        'rgba(234,179,8,0.7)',
-                        'rgba(16,185,129,0.7)',
-                        'rgba(244,63,94,0.7)',
-                        'rgba(168,85,247,0.7)',
-                        'rgba(20,184,166,0.7)',
-                        'rgba(251,113,133,0.7)',
-                        'rgba(132,204,22,0.7)'
-                    ],
-                    borderColor: 'rgba(15,23,42,0.05)',
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } }
             }
-        });
-        }
-    </script>
+         });
 
-    <!-- Message Notification System -->
-    <audio id="notificationSound" preload="auto">
-        <source src="tone/messenger.mp3" type="audio/mpeg">
-    </audio>
+         // Profile Dropdown Toggle
+         document.getElementById('profileDropdownBtn').addEventListener('click', function(e) {
+             e.stopPropagation();
+             const dropdown = document.getElementById('profileDropdown');
+             dropdown.classList.toggle('hidden');
+         });
 
-    <script>
-        // Audio context for Web Audio API
-        let audioContext = null;
-        let audioPermissionGranted = false;
-        let lastMessageCount = 0;
-        let messageNotificationInterval;
-
-        // Request audio permission on user interaction
-        function requestAudioPermission() {
-            if (!audioContext) {
-                audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            }
-            
-            if (audioContext.state === 'suspended') {
-                audioContext.resume();
-            }
-            
-            audioPermissionGranted = true;
-            console.log('✅ Audio permission granted');
-        }
-
-        // Add event listeners for audio permission
-        document.addEventListener('click', requestAudioPermission, { once: true });
-        document.addEventListener('keydown', requestAudioPermission, { once: true });
-        document.addEventListener('touchstart', requestAudioPermission, { once: true });
-
-        // Function to play notification sound
-        function playNotificationSound() {
-            console.log('Attempting to play notification sound...');
-            
-            // Try HTML5 audio first (messenger.mp3)
-            try {
-                const notificationSound = document.getElementById('notificationSound');
-                if (notificationSound) {
-                    notificationSound.currentTime = 0;
-                    notificationSound.volume = 0.5;
-                    const playPromise = notificationSound.play();
-
-                    if (playPromise !== undefined) {
-                        playPromise.then(() => {
-                            console.log('✅ HTML5 audio notification played successfully');
-                        }).catch(e => {
-                            console.log('❌ HTML5 audio failed:', e);
-                            // Fallback to Web Audio API
-                            playWebAudioFallback();
-                        });
-                    }
-                } else {
-                    console.log('⚠️ No notification sound element found, using Web Audio fallback');
-                    playWebAudioFallback();
-                }
-            } catch (e) {
-                console.log('❌ Audio error, using Web Audio fallback:', e);
-                playWebAudioFallback();
-            }
-        }
-
-        // Web Audio API fallback
-        function playWebAudioFallback() {
-            if (audioContext && audioPermissionGranted) {
-                try {
-                    const oscillator = audioContext.createOscillator();
-                    const gainNode = audioContext.createGain();
-
-                    oscillator.connect(gainNode);
-                    gainNode.connect(audioContext.destination);
-
-                    oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
-                    oscillator.frequency.setValueAtTime(600, audioContext.currentTime + 0.1);
-                    oscillator.frequency.setValueAtTime(800, audioContext.currentTime + 0.2);
-
-                    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-                    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
-
-                    oscillator.start(audioContext.currentTime);
-                    oscillator.stop(audioContext.currentTime + 0.3);
-
-                    console.log('✅ Web Audio fallback played successfully');
-                } catch (e) {
-                    console.log('❌ Web Audio fallback failed:', e);
-                    // Final fallback - create simple beep
-                    createSimpleBeep();
-                }
-            } else {
-                console.log('⚠️ Web Audio not available, using simple beep');
-                createSimpleBeep();
-            }
-        }
-
-        // Simple beep fallback
-        function createSimpleBeep() {
-            try {
-                const tempAudio = new Audio('tone/messenger.mp3');
-                tempAudio.volume = 0.5;
-                tempAudio.play().then(() => {
-                    console.log('✅ Simple beep fallback played successfully');
-                }).catch(e => {
-                    console.log('❌ Simple beep fallback failed:', e);
-                    // Final fallback - browser notification
-                    if ('Notification' in window && Notification.permission === 'granted') {
-                        new Notification('New Message', { body: 'You have a new message' });
-                        console.log('✅ Browser notification sent');
-                    }
-                });
-            } catch (e) {
-                console.log('❌ All audio methods failed:', e);
-            }
-        }
-
-        // Function to check for new messages
-        function checkForNewMessages() {
-            const currentUserId = <?php echo json_encode($_SESSION['user_id'] ?? null); ?>;
-            const currentUserType = <?php echo json_encode($_SESSION['user_type'] ?? 'it'); ?>;
-
-            if (!currentUserId) {
-                console.log('⚠️ No current user ID found');
-                return;
-            }
-            
-            console.log(`🔍 Checking for new messages for user ${currentUserId} (${currentUserType})...`);
-
-            // Fetch both direct and group unread message counts
-            Promise.all([
-                    // Direct messages
-                    fetch('../../ajax/messages_handler.php', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/x-www-form-urlencoded',
-                        },
-                        body: new URLSearchParams({
-                            action: 'get_unread_counts',
-                            user_id: currentUserId,
-                            user_type: currentUserType
-                        })
-                    }).then(res => res.json()),
-                    // Group messages
-                    fetch('../../ajax/messages_handler.php', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/x-www-form-urlencoded',
-                        },
-                        body: new URLSearchParams({
-                            action: 'get_group_unread_counts',
-                            user_id: currentUserId
-                        })
-                    }).then(res => res.json())
-                ])
-                .then(([directData, groupData]) => {
-                    let totalUnreadCount = 0;
-
-                    console.log('📨 Direct messages response:', directData);
-                    console.log('👥 Group messages response:', groupData);
-
-                    // Calculate direct message count
-                    if (directData.success && directData.counts) {
-                        const directCount = Object.values(directData.counts).reduce((sum, count) => sum + count, 0);
-                        totalUnreadCount += directCount;
-                        console.log(`📨 Direct unread count: ${directCount}`);
-                    }
-
-                    // Calculate group message count
-                    if (groupData.success && groupData.counts) {
-                        const groupCount = Object.values(groupData.counts).reduce((sum, count) => sum + count, 0);
-                        totalUnreadCount += groupCount;
-                        console.log(`👥 Group unread count: ${groupCount}`);
-                    }
-
-                    console.log(`📊 Total unread count: ${totalUnreadCount}, Last count: ${lastMessageCount}`);
-
-                    if (totalUnreadCount > lastMessageCount && lastMessageCount > 0) {
-                        // New messages received
-                        const newMessagesCount = totalUnreadCount - lastMessageCount;
-                        console.log(`🎉 New messages detected: ${newMessagesCount}`);
-
-                        // Play notification sound
-                        playNotificationSound();
-
-                        // Show notification toast if function exists
-                        if (typeof showToast === 'function') {
-                            showToast(`You have ${newMessagesCount} new message${newMessagesCount > 1 ? 's' : ''}`, 'info');
-                        }
-
-                        lastMessageCount = totalUnreadCount;
-                    } else if (directData.success || groupData.success) {
-                        lastMessageCount = totalUnreadCount;
-                    }
-                })
-                .catch(error => {
-                    console.log('❌ Error checking for new messages:', error);
-                });
-        }
-
-        // Start checking for new messages every 5 seconds
-        messageNotificationInterval = setInterval(checkForNewMessages, 5000);
-
-        // Also check once on page load
-        setTimeout(checkForNewMessages, 1000);
-
-        // Test buttons (invisible, development only)
-        const isDevelopment = window.location.hostname === 'localhost' || 
-                            window.location.hostname === '127.0.0.1' || 
-                            window.location.hostname.includes('test');
-        
-        if (isDevelopment) {
-            // Add test sound button
-            const testSoundBtn = document.createElement('button');
-            testSoundBtn.innerHTML = '🔊';
-            testSoundBtn.title = 'Test Sound (Ctrl+Shift+S)';
-            testSoundBtn.style.cssText = `
-                position: fixed; top: 10px; right: 10px; z-index: 9999;
-                opacity: 0.1; color: transparent; background: transparent;
-                border: none; font-size: 12px; cursor: pointer;
-                transition: opacity 0.3s;
-            `;
-            testSoundBtn.onmouseenter = () => testSoundBtn.style.opacity = '0.8';
-            testSoundBtn.onmouseleave = () => testSoundBtn.style.opacity = '0.1';
-            testSoundBtn.onclick = playNotificationSound;
-            document.body.appendChild(testSoundBtn);
-
-            // Add test message check button
-            const testMsgBtn = document.createElement('button');
-            testMsgBtn.innerHTML = '📨';
-            testMsgBtn.title = 'Test Message Check (Ctrl+Shift+M)';
-            testMsgBtn.style.cssText = `
-                position: fixed; top: 30px; right: 10px; z-index: 9999;
-                opacity: 0.1; color: transparent; background: transparent;
-                border: none; font-size: 12px; cursor: pointer;
-                transition: opacity 0.3s;
-            `;
-            testMsgBtn.onmouseenter = () => testMsgBtn.style.opacity = '0.8';
-            testMsgBtn.onmouseleave = () => testMsgBtn.style.opacity = '0.1';
-            testMsgBtn.onclick = checkForNewMessages;
-            document.body.appendChild(testMsgBtn);
-
-            // Keyboard shortcuts
-            document.addEventListener('keydown', (e) => {
-                if (e.ctrlKey && e.shiftKey && e.key === 'S') {
-                    e.preventDefault();
-                    playNotificationSound();
-                }
-                if (e.ctrlKey && e.shiftKey && e.key === 'M') {
-                    e.preventDefault();
-                    checkForNewMessages();
-                }
-            });
-        }
+         // Close dropdown when clicking outside
+         document.addEventListener('click', function(e) {
+             const dropdown = document.getElementById('profileDropdown');
+             const button = document.getElementById('profileDropdownBtn');
+             if (!button.contains(e.target) && !dropdown.contains(e.target)) {
+                 dropdown.classList.add('hidden');
+             }
+         });
     </script>
 </body>
-
 </html>

@@ -133,6 +133,24 @@ try {
                 // Column might already exist or other error
             }
         }
+        
+        // Add is_auto_submitted column if it doesn't exist
+        if (!in_array('is_auto_submitted', $existing_columns)) {
+            try {
+                $pdo->exec("ALTER TABLE exam_attempts ADD COLUMN is_auto_submitted BOOLEAN DEFAULT FALSE");
+            } catch (PDOException $e) {
+                // Column might already exist or other error
+            }
+        }
+        
+        // Add answered_questions column if it doesn't exist
+        if (!in_array('answered_questions', $existing_columns)) {
+            try {
+                $pdo->exec("ALTER TABLE exam_attempts ADD COLUMN answered_questions INT DEFAULT 0");
+            } catch (PDOException $e) {
+                // Column might already exist or other error
+            }
+        }
     }
 } catch (PDOException $e) {
     // Table doesn't exist or other error
@@ -346,9 +364,11 @@ try {
         
         .user-profile {
             display: flex;
+            flex-direction: column;
             align-items: center;
             gap: 12px;
         }
+        
         
         .user-avatar i {
             font-size: 40px;
@@ -453,9 +473,14 @@ try {
         
         .page-banner {
             position: relative;
-            height: 200px;
             overflow: hidden;
-            margin-bottom: 30px;
+            border-radius: 16px;
+            padding: 50px;
+            margin-top: 20px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            background-color: #2EB62C;
+            color: white;
         }
         
         .banner-pattern {
@@ -470,25 +495,22 @@ try {
         .banner-content {
             position: relative;
             z-index: 2;
-            height: 100%;
             display: flex;
             align-items: center;
-            padding: 0 30px;
+            justify-content: space-between;
         }
         
         .banner-text h1 {
             color: white;
-            font-size: 32px;
-            font-weight: 700;
-            margin: 0 0 8px 0;
-            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            font-size: 24px;
+            font-weight: 600;
+            margin: 0 0 4px 0;
         }
         
         .banner-text p {
-            color: rgba(255,255,255,0.9);
+            color: white;
             font-size: 16px;
-            margin: 0 0 10px 0;
-            text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+            margin: 0;
         }
         
         .content-wrapper {
@@ -714,12 +736,46 @@ try {
     <div class="student-layout">
         <?php include 'includes/sidebar.php'; ?>
         
+        <?php include 'includes/top_bar.php'; ?>
+        
         <div class="main-content">
-            <?php 
-            $page_title = 'Take Exam';
-            $page_description = 'Select an exam to begin your assessment';
-            include 'includes/banner.php'; 
-            ?>
+            
+            <div class="page-banner">
+                <div class="banner-pattern">
+                    <svg xmlns='http://www.w3.org/2000/svg' width='100%' height='100%' viewBox='0 0 200 200' preserveAspectRatio='xMidYMid slice'>
+                        <path fill='#2EB62C' d='M0 0h200v200H0z'/>
+                        <g fill='#FFFFFF' opacity='1'>
+                            <path opacity='.6' d='M14 89.5l69.75-61.25L100 127z'/>
+                            <path opacity='.5' d='M83.75 28.25L167 43l-67 84z'/>
+                            <path opacity='.3' d='M100 127l-6 53.5-80-91z'/>
+                            <path opacity='.4' d='M83.75 28.25L94-19.5 167 43z'/>
+                            <path opacity='.2' d='M167 43l46.5 46.5L100 127zM-33 43l46.5 46.5L-100 127z'/>
+                            <path opacity='.8' d='M94 180.5l73-35.833L100 127'/>
+                            <path opacity='.3' d='M167 144.667L213.5 89.5l24.834 70.833zM-33 144.667L13.5 89.5l24.834 70.833z'/>
+                            <path d='M167 145v98'/>
+                            <path opacity='.3' d='M167 144.667V243l-73-62.5zM167-55v98L94-19.5z'/>
+                            <path opacity='.6' d='M100 127l113.5-37.5-46.5 55.167zM-100 127L13.5 89.5-33 144.667z'/>
+                            <path opacity='.3' d='M38.334-39.667L83.75 28.25 94-19.5z'/>
+                            <path opacity='.6' d='M14 89.5l80 91-55.666-20.167z'/>
+                            <path opacity='.5' d='M167 144.667l71.334 15.666L167 243z'/>
+                            <path opacity='.6' d='M167-55l71.334 15.333L167 43z'/>
+                            <path opacity='.5' d='M-33 145l71.334 15.333L-33 243z'/>
+                            <path opacity='.6' d='M-33-55l71.334 15.333L-33 43z'/>
+                            <path opacity='.2' d='M38.334-39.667L83.75 28.25-33 43z'/>
+                            <path opacity='.3' d='M38.334 160.334L83.75 228.25 94 180.501z'/>
+                            <path opacity='.2' d='M38.334 160.334L83.75 228.25-33 243z'/>
+                            <path opacity='.4' d='M83.75 228.25L94 180.5l73 62.5z'/>
+                            <path opacity='.2' d='M238.334-39.667L283.75 28.25 167 43z'/>
+                        </g>
+                    </svg>
+                </div>
+                <div class="banner-content">
+                    <div class="banner-text">
+                        <h1>Available Exams</h1>
+                        <p>Select an exam to begin your assessment and track your progress</p>
+                    </div>
+                </div>
+            </div>
             
             <div class="content-wrapper">
                 <?php if (isset($error)): ?>

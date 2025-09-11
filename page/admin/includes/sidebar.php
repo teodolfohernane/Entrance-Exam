@@ -6,31 +6,49 @@ require_once __DIR__ . '/../../../config/database.php';
 $current_page = basename($_SERVER['PHP_SELF']);
 
 // Get user profile information
-$current_user = isset($_SESSION['name']) ? $_SESSION['name'] : 'Admin';
-$current_email = 'admin@example.com'; // Default fallback
-$current_user_id = (int)($_SESSION['user_id'] ?? $_SESSION['admin_id'] ?? 1);
+$current_user = 'Admin';
+$current_email = 'admin@example.com';
+$current_user_id = 0;
+
+// Try multiple session variable names
+if (isset($_SESSION['user_id'])) {
+    $current_user_id = (int)$_SESSION['user_id'];
+} elseif (isset($_SESSION['admin_id'])) {
+    $current_user_id = (int)$_SESSION['admin_id'];
+} elseif (isset($_SESSION['id'])) {
+    $current_user_id = (int)$_SESSION['id'];
+}
+
+// Try to get name from session first
+if (isset($_SESSION['name']) && !empty($_SESSION['name'])) {
+    $current_user = (string)$_SESSION['name'];
+} elseif (isset($_SESSION['admin_name']) && !empty($_SESSION['admin_name'])) {
+    $current_user = (string)$_SESSION['admin_name'];
+}
 
 // Fetch user profile picture and email from database
 $profile_photo = '';
-try {
-    $stmt = $pdo->prepare("SELECT profile_photo, email, name FROM users WHERE id = ?");
-    $stmt->execute([$current_user_id]);
-    $user_data = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($user_data) {
-        // Always use database values if available
-        if (!empty($user_data['name'])) {
-            $current_user = $user_data['name'];
+if ($current_user_id > 0) {
+    try {
+        $stmt = $pdo->prepare("SELECT profile_photo, email, name FROM users WHERE id = ?");
+        $stmt->execute([$current_user_id]);
+        $user_data = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($user_data) {
+            // Always use database values if available
+            if (!empty($user_data['name'])) {
+                $current_user = $user_data['name'];
+            }
+            if (!empty($user_data['email'])) {
+                $current_email = $user_data['email'];
+            }
+            if (!empty($user_data['profile_photo'])) {
+                $profile_photo = $user_data['profile_photo'];
+            }
         }
-        if (!empty($user_data['email'])) {
-            $current_email = $user_data['email'];
-        }
-        if (!empty($user_data['profile_photo'])) {
-            $profile_photo = $user_data['profile_photo'];
-        }
+    } catch (PDOException $e) {
+        // Use default if database error
+        $profile_photo = '';
     }
-} catch (PDOException $e) {
-    // Use default if database error
-    $profile_photo = '';
 }
 
 // Helper function to get active state classes
@@ -122,7 +140,7 @@ function getActiveClasses($page, $current_page) {
                             Result
                         </a>
                     </li>
-                    <li>
+                
                         <a href="category.php" class="<?php echo getActiveClasses('category.php', $current_page); ?>">
                             <svg class="w-5 h-5 text-purple-500" fill="currentColor" viewBox="0 0 20 20">
                                 <path fill-rule="evenodd" d="M17.707 9.293a1 1 0 010 1.414l-7 7a1 1 0 01-1.414 0l-7-7A.997.997 0 012 10V5a3 3 0 013-3h5c.256 0 .512.098.707.293l7 7zM5 6a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/>
