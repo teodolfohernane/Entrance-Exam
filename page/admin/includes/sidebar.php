@@ -78,7 +78,7 @@ function getActiveClasses($page, $current_page) {
                 <div class="absolute inset-1 rounded-full border border-white opacity-80"></div>
                 
                 <?php if (!empty($profile_photo)): ?>
-                    <img src="<?php echo htmlspecialchars($profile_photo); ?>" 
+                    <img src="<?php echo htmlspecialchars($profile_photo); ?>?v=<?php echo time(); ?>" 
                          alt="Profile" class="w-full h-full object-cover relative z-10">
                 <?php else: ?>
                     <img src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=80&h=80&fit=crop&crop=face&auto=format&q=80" 

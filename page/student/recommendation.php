@@ -33,6 +33,103 @@ try {
     $error = "Database error: " . $e->getMessage();
 }
 
+// Function to analyze strand performance and provide recommendations
+function analyzeStrandPerformance($passed_strands, $strand_scores) {
+    $analysis = [];
+    
+    foreach ($passed_strands as $strand) {
+        $code = $strand['code'];
+        $score = $strand['score'];
+        $passing_score = $strand['passing_score'];
+        
+        // Calculate analysis score based on multiple factors
+        $analysis_score = 0;
+        $reasons = [];
+        
+        // Factor 1: Score performance (40% weight)
+        $score_factor = ($score - $passing_score) / (100 - $passing_score) * 40;
+        $analysis_score += $score_factor;
+        
+        if ($score >= 95) {
+            $reasons[] = "Exceptional performance with " . number_format($score, 1) . "% score";
+        } elseif ($score >= 85) {
+            $reasons[] = "Strong performance with " . number_format($score, 1) . "% score";
+        } else {
+            $reasons[] = "Good performance with " . number_format($score, 1) . "% score";
+        }
+        
+        // Factor 2: Strand difficulty and competitiveness (30% weight)
+        $difficulty_bonus = 0;
+        switch ($code) {
+            case 'STEM':
+                $difficulty_bonus = 30; // STEM is most challenging
+                $reasons[] = "STEM requires strong analytical and problem-solving skills";
+                break;
+            case 'ABM':
+                $difficulty_bonus = 25; // ABM is moderately challenging
+                $reasons[] = "ABM develops business acumen and financial literacy";
+                break;
+            case 'HUMSS':
+                $difficulty_bonus = 20; // HUMSS is moderately challenging
+                $reasons[] = "HUMSS enhances critical thinking and communication skills";
+                break;
+        }
+        $analysis_score += $difficulty_bonus;
+        
+        // Factor 3: Career opportunities and market demand (20% weight)
+        $career_bonus = 0;
+        switch ($code) {
+            case 'STEM':
+                $career_bonus = 20; // High demand for STEM careers
+                $reasons[] = "STEM offers diverse career opportunities in technology, engineering, and sciences";
+                break;
+            case 'ABM':
+                $career_bonus = 18; // Good business opportunities
+                $reasons[] = "ABM prepares for careers in business, finance, and entrepreneurship";
+                break;
+            case 'HUMSS':
+                $career_bonus = 15; // Good opportunities in social sciences
+                $reasons[] = "HUMSS leads to careers in law, education, and social services";
+                break;
+        }
+        $analysis_score += $career_bonus;
+        
+        // Factor 4: Consistency bonus (10% weight)
+        $attempts = $strand_scores[$code]['attempts'] ?? 1;
+        if ($attempts == 1 && $score >= 90) {
+            $analysis_score += 10;
+            $reasons[] = "Achieved high score on first attempt, showing natural aptitude";
+        } elseif ($attempts > 1 && $score >= 85) {
+            $analysis_score += 5;
+            $reasons[] = "Showed improvement and determination through multiple attempts";
+        }
+        
+        // Factor 5: Score margin bonus
+        $margin = $score - $passing_score;
+        if ($margin >= 30) {
+            $analysis_score += 15;
+            $reasons[] = "Exceeded passing requirement by " . number_format($margin, 1) . " points";
+        } elseif ($margin >= 20) {
+            $analysis_score += 10;
+            $reasons[] = "Exceeded passing requirement by " . number_format($margin, 1) . " points";
+        } elseif ($margin >= 10) {
+            $analysis_score += 5;
+            $reasons[] = "Exceeded passing requirement by " . number_format($margin, 1) . " points";
+        }
+        
+        $analysis[$code] = [
+            'analysis_score' => $analysis_score,
+            'reasons' => $reasons,
+            'score' => $score,
+            'passing_score' => $passing_score,
+            'margin' => $margin,
+            'attempts' => $attempts
+        ];
+    }
+    
+    return $analysis;
+}
+
 // Recommendation logic
 function generateRecommendations($results, $all_strands) {
     $recommendations = [];
@@ -68,13 +165,22 @@ function generateRecommendations($results, $all_strands) {
     
     // Check if student passed any academic strands
     $passed_academic = [];
-    foreach ($academic_strands as $strand) {
-        if (isset($strand_scores[$strand]) && $strand_scores[$strand]['passed']) {
+    foreach ($academic_strands as $strand_code) {
+        if (isset($strand_scores[$strand_code]) && $strand_scores[$strand_code]['passed']) {
+            // Get the proper strand name from the all_strands array
+            $strand_name = $strand_code; // Default to code
+            foreach ($all_strands as $strand) {
+                if ($strand['code'] === $strand_code) {
+                    $strand_name = $strand['name'];
+                    break;
+                }
+            }
+            
             $passed_academic[] = [
-                'code' => $strand,
-                'name' => $strand_scores[$strand]['strand_name'],
-                'score' => $strand_scores[$strand]['score'],
-                'passing_score' => $strand_scores[$strand]['passing_score']
+                'code' => $strand_code,
+                'name' => $strand_name,
+                'score' => $strand_scores[$strand_code]['score'],
+                'passing_score' => $strand_scores[$strand_code]['passing_score']
             ];
         }
     }
@@ -86,12 +192,18 @@ function generateRecommendations($results, $all_strands) {
         $recommendations['message'] = 'Congratulations! You have qualified for academic strands.';
         $recommendations['strands'] = $passed_academic;
         
-        // Sort by score (highest first)
-        usort($recommendations['strands'], function($a, $b) {
-            return $b['score'] <=> $a['score'];
+        // Analyze and rank strands based on multiple factors
+        $analyzed_strands = analyzeStrandPerformance($passed_academic, $strand_scores);
+        
+        // Sort by analysis score (highest first)
+        usort($recommendations['strands'], function($a, $b) use ($analyzed_strands) {
+            $score_a = $analyzed_strands[$a['code']]['analysis_score'] ?? 0;
+            $score_b = $analyzed_strands[$b['code']]['analysis_score'] ?? 0;
+            return $score_b <=> $score_a;
         });
         
         $recommendations['primary'] = $recommendations['strands'][0];
+        $recommendations['analysis'] = $analyzed_strands;
         
     } else {
         // Student didn't pass any academic strands - recommend general strands
@@ -104,7 +216,7 @@ function generateRecommendations($results, $all_strands) {
             if (in_array($strand['code'], $general_strands)) {
                 $available_general[] = [
                     'code' => $strand['code'],
-                    'name' => $strand['name'],
+                    'name' => $strand['name'], // Use proper strand name from database
                     'description' => $strand['description'] ?? '',
                     'score' => isset($strand_scores[$strand['code']]) ? $strand_scores[$strand['code']]['score'] : 0
                 ];
@@ -683,7 +795,33 @@ if (!empty($student_results)) {
                                             Score: <?php echo number_format($recommendations['primary']['score'], 1); ?>% 
                                             (Required: <?php echo $recommendations['primary']['passing_score']; ?>%)
                                         </div>
-                                        <p>This is your top recommended strand based on your exam performance!</p>
+                                        
+                                        <?php if (isset($recommendations['analysis'][$recommendations['primary']['code']])): ?>
+                                            <?php $analysis = $recommendations['analysis'][$recommendations['primary']['code']]; ?>
+                                            <div style="margin: 20px 0; padding: 20px; background: rgba(255,255,255,0.8); border-radius: 8px; text-align: left;">
+                                                <h4 style="color: var(--primary-color); margin-bottom: 15px; font-size: 16px;">
+                                                    <i class="fas fa-brain"></i> Why This Strand?
+                                                </h4>
+                                                <ul style="list-style: none; padding: 0; margin: 0;">
+                                                    <?php foreach ($analysis['reasons'] as $reason): ?>
+                                                        <li style="margin-bottom: 8px; padding-left: 20px; position: relative;">
+                                                            <i class="fas fa-check-circle" style="color: var(--primary-color); position: absolute; left: 0; top: 2px;"></i>
+                                                            <?php echo htmlspecialchars($reason); ?>
+                                                        </li>
+                                                    <?php endforeach; ?>
+                                                </ul>
+                                                <div style="margin-top: 15px; padding: 10px; background: rgba(46, 182, 44, 0.1); border-radius: 6px; font-size: 14px;">
+                                                    <strong>Analysis Score:</strong> <?php echo number_format($analysis['analysis_score'], 1); ?>/100
+                                                    <span style="color: #6c757d; margin-left: 10px;">
+                                                        (Based on performance, difficulty, career opportunities, and consistency)
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+                                        
+                                        <p style="margin-top: 15px; font-style: italic;">
+                                            This recommendation is based on comprehensive analysis of your performance, not just the most recent exam.
+                                        </p>
                                     </div>
                                 <?php endif; ?>
                                 

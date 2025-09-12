@@ -152,7 +152,7 @@ try {
                         <div class="flex items-center space-x-4">
                             <div class="relative">
                                 <button id="profileDropdownBtn" class="flex items-center space-x-2 hover:bg-gray-50 rounded-lg px-2 py-1 transition-colors">
-                                    <img src="<?php echo $__itProfileImg; ?>" 
+                                    <img src="<?php echo $__itProfileImg; ?>?v=<?php echo time(); ?>" 
                                          alt="Profile" class="w-8 h-8 rounded-full">
                                     <span class="text-sm font-medium text-gray-700"><?php echo htmlspecialchars($__itDisplayName); ?></span>
                                     <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">

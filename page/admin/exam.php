@@ -27,6 +27,27 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_exam' && isset($_GET['id'
     exit();
 }
 
+// Function to randomize answer positions
+function randomizeAnswers($question_data) {
+    $options = $question_data['options'];
+    $correct_index = $question_data['correct'];
+    
+    // Get the correct answer
+    $correct_answer = $options[$correct_index];
+    
+    // Shuffle the options array
+    shuffle($options);
+    
+    // Find the new position of the correct answer
+    $new_correct_index = array_search($correct_answer, $options);
+    
+    return [
+        'question' => $question_data['question'],
+        'options' => $options,
+        'correct' => $new_correct_index
+    ];
+}
+
 // Function to generate category-specific questions
 function generateCategoryQuestions($category_name) {
     $category_lower = strtolower(trim($category_name));
@@ -329,29 +350,149 @@ function generateAdditionalCategoryQuestions($category_name, $count) {
     $category_lower = strtolower($category_name);
     $questions = [];
     
-    if (strpos($category_lower, 'math') !== false || strpos($category_lower, 'mathematics') !== false) {
+    // Check for Mathematics
+    if (strpos($category_lower, 'mathematics') !== false || strpos($category_lower, 'math') !== false) {
         $math_questions = [
             ['What is 12 × 3?', ['30', '36', '42', '48'], 1],
             ['What is the perimeter of a square with side 4?', ['12', '16', '20', '24'], 1],
             ['What is 144 ÷ 12?', ['10', '11', '12', '13'], 2],
             ['What is 7²?', ['42', '49', '56', '63'], 1],
-            ['What is the value of π (pi)?', ['3.14', '3.15', '3.16', '3.17'], 0]
+            ['What is the value of π (pi)?', ['3.14', '3.15', '3.16', '3.17'], 0],
+            ['What is 8 × 9?', ['64', '72', '80', '88'], 1],
+            ['What is the area of a circle with radius 3?', ['9π', '6π', '12π', '18π'], 0],
+            ['What is 15% of 200?', ['25', '30', '35', '40'], 1],
+            ['What is the slope of y = 2x + 3?', ['2', '3', '5', '6'], 0],
+            ['What is log₁₀(100)?', ['1', '2', '10', '100'], 1]
         ];
         $questions = array_slice($math_questions, 0, $count);
-    } elseif (strpos($category_lower, 'science') !== false) {
-        $science_questions = [
+    // Check for Biology
+    } elseif (strpos($category_lower, 'biology') !== false || strpos($category_lower, 'bio') !== false) {
+        $bio_questions = [
             ['What is the chemical symbol for gold?', ['Au', 'Ag', 'Al', 'Fe'], 0],
             ['What is the largest mammal in the world?', ['Elephant', 'Blue whale', 'Giraffe', 'Hippopotamus'], 1],
             ['Which planet is closest to the Sun?', ['Venus', 'Mercury', 'Earth', 'Mars'], 1],
             ['What is the hardest natural substance?', ['Gold', 'Iron', 'Diamond', 'Quartz'], 2],
-            ['What gas do plants absorb from the atmosphere?', ['Oxygen', 'Carbon dioxide', 'Nitrogen', 'Hydrogen'], 1]
+            ['What gas do plants absorb from the atmosphere?', ['Oxygen', 'Carbon dioxide', 'Nitrogen', 'Hydrogen'], 1],
+            ['What is the study of insects called?', ['Entomology', 'Ornithology', 'Herpetology', 'Ichthyology'], 0],
+            ['What is the largest organ in the human body?', ['Liver', 'Skin', 'Lung', 'Heart'], 1],
+            ['What type of blood cells carry oxygen?', ['White blood cells', 'Red blood cells', 'Platelets', 'Plasma'], 1],
+            ['What is the process of cell division called?', ['Photosynthesis', 'Mitosis', 'Respiration', 'Digestion'], 1],
+            ['What is the smallest unit of life?', ['Atom', 'Molecule', 'Cell', 'Tissue'], 2]
         ];
-        $questions = array_slice($science_questions, 0, $count);
+        $questions = array_slice($bio_questions, 0, $count);
+    // Check for Chemistry
+    } elseif (strpos($category_lower, 'chemistry') !== false) {
+        $chem_questions = [
+            ['What is the chemical symbol for gold?', ['Au', 'Ag', 'Al', 'Fe'], 0],
+            ['What is the atomic number of carbon?', ['6', '12', '14', '16'], 0],
+            ['What is the pH of pure water?', ['5', '6', '7', '8'], 2],
+            ['What is the chemical symbol for gold?', ['Au', 'Ag', 'Al', 'Fe'], 0],
+            ['What type of bond forms between metals and non-metals?', ['Covalent', 'Ionic', 'Metallic', 'Hydrogen'], 1],
+            ['What is the chemical formula for table salt?', ['NaCl', 'KCl', 'CaCl₂', 'MgCl₂'], 0],
+            ['What is the most abundant gas in Earth\'s atmosphere?', ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Argon'], 1],
+            ['What is the process of rusting called?', ['Oxidation', 'Reduction', 'Combustion', 'Decomposition'], 0],
+            ['What is the chemical symbol for iron?', ['Fe', 'Ir', 'In', 'I'], 0],
+            ['What is the pH of lemon juice?', ['2-3', '4-5', '6-7', '8-9'], 0]
+        ];
+        $questions = array_slice($chem_questions, 0, $count);
+    // Check for Literature
+    } elseif (strpos($category_lower, 'literature') !== false) {
+        $lit_questions = [
+            ['Who wrote the novel "Noli Me Tangere"?', ['Jose Rizal', 'Andres Bonifacio', 'Emilio Aguinaldo', 'Juan Luna'], 0],
+            ['What is a sonnet?', ['A 14-line poem', 'A short story', 'A novel', 'A play'], 0],
+            ['What literary device compares two things using "like" or "as"?', ['Metaphor', 'Simile', 'Personification', 'Alliteration'], 1],
+            ['Who wrote "Romeo and Juliet"?', ['Charles Dickens', 'William Shakespeare', 'Mark Twain', 'Jane Austen'], 1],
+            ['What is the main character in a story called?', ['Antagonist', 'Protagonist', 'Narrator', 'Author'], 1],
+            ['What is the repetition of consonant sounds called?', ['Alliteration', 'Assonance', 'Onomatopoeia', 'Metaphor'], 0],
+            ['Who wrote "The Great Gatsby"?', ['Ernest Hemingway', 'F. Scott Fitzgerald', 'Mark Twain', 'John Steinbeck'], 1],
+            ['What is a haiku?', ['A 3-line poem', 'A 5-line poem', 'A 7-line poem', 'A 9-line poem'], 0],
+            ['What is the turning point in a story called?', ['Climax', 'Rising action', 'Falling action', 'Resolution'], 0],
+            ['Who wrote "To Kill a Mockingbird"?', ['Harper Lee', 'Mark Twain', 'Ernest Hemingway', 'F. Scott Fitzgerald'], 0]
+        ];
+        $questions = array_slice($lit_questions, 0, $count);
+    // Check for Communication
+    } elseif (strpos($category_lower, 'communication') !== false) {
+        $comm_questions = [
+            ['What is the most important element of effective communication?', ['Speaking loudly', 'Listening actively', 'Using big words', 'Talking fast'], 1],
+            ['What is nonverbal communication?', ['Written messages', 'Body language and gestures', 'Phone calls', 'Text messages'], 1],
+            ['What is the purpose of feedback in communication?', ['To criticize', 'To confirm understanding', 'To interrupt', 'To show dominance'], 1],
+            ['What is a communication barrier?', ['A wall', 'Something that prevents effective communication', 'A phone', 'A computer'], 1],
+            ['What is the first step in the communication process?', ['Speaking', 'Listening', 'Encoding the message', 'Decoding the message'], 2],
+            ['What is active listening?', ['Listening while doing other things', 'Fully concentrating on the speaker', 'Interrupting to ask questions', 'Taking notes while listening'], 1],
+            ['What is the 7-38-55 rule in communication?', ['Words, tone, body language percentages', 'Time management rule', 'Meeting duration rule', 'Email response rule'], 0],
+            ['What is empathy in communication?', ['Agreeing with everything', 'Understanding others\' feelings', 'Being polite', 'Speaking clearly'], 1],
+            ['What is the purpose of paraphrasing?', ['To repeat exactly', 'To show understanding', 'To change the topic', 'To end the conversation'], 1],
+            ['What is cross-cultural communication?', ['Speaking multiple languages', 'Communicating across different cultures', 'Using technology', 'Public speaking'], 1]
+        ];
+        $questions = array_slice($comm_questions, 0, $count);
+    // Check for Economics
+    } elseif (strpos($category_lower, 'economics') !== false) {
+        $econ_questions = [
+            ['What is the study of how societies use scarce resources?', ['Biology', 'Economics', 'History', 'Geography'], 1],
+            ['What is supply and demand?', ['A store', 'The relationship between price and quantity', 'A bank', 'A government policy'], 1],
+            ['What is inflation?', ['Economic growth', 'Rising prices over time', 'Unemployment', 'Tax increase'], 1],
+            ['What is GDP?', ['Government Department', 'Gross Domestic Product', 'General Data Processing', 'Global Development Program'], 1],
+            ['What is opportunity cost?', ['The cost of opportunity', 'The value of the next best alternative', 'Free opportunity', 'Expensive opportunity'], 1],
+            ['What is a market economy?', ['Government-controlled economy', 'Economy based on supply and demand', 'Barter economy', 'Socialist economy'], 1],
+            ['What is fiscal policy?', ['Banking policy', 'Government spending and taxation', 'Trade policy', 'Monetary policy'], 1],
+            ['What is a monopoly?', ['Multiple sellers', 'Single seller in a market', 'Government control', 'Free competition'], 1],
+            ['What is the law of diminishing returns?', ['Increasing returns', 'Decreasing marginal productivity', 'Constant returns', 'No returns'], 1],
+            ['What is comparative advantage?', ['Absolute advantage', 'Producing at lower opportunity cost', 'Higher efficiency', 'Lower cost'], 1]
+        ];
+        $questions = array_slice($econ_questions, 0, $count);
+    // Check for Fundamentals of Accounting
+    } elseif (strpos($category_lower, 'fundamentals of accounting') !== false || strpos($category_lower, 'accounting') !== false) {
+        $accounting_questions = [
+            ['What is the basic accounting equation?', ['Assets = Liabilities + Equity', 'Revenue = Expenses + Profit', 'Assets = Revenue + Expenses', 'Liabilities = Assets - Revenue'], 0],
+            ['What is a debit in accounting?', ['An increase in assets', 'A decrease in assets', 'An increase in liabilities', 'A decrease in equity'], 0],
+            ['What is the purpose of a balance sheet?', ['To show profit', 'To show financial position at a point in time', 'To show cash flow', 'To show revenue'], 1],
+            ['What is double-entry bookkeeping?', ['Recording transactions twice', 'Every transaction affects at least two accounts', 'Using two books', 'Recording in two currencies'], 1],
+            ['What is an asset?', ['Something you owe', 'Something you own', 'Something you earn', 'Something you spend'], 1],
+            ['What is a liability?', ['Something you own', 'Something you owe', 'Something you earn', 'Something you spend'], 1],
+            ['What is owner\'s equity?', ['Total assets', 'Assets minus liabilities', 'Total revenue', 'Total expenses'], 1],
+            ['What is revenue?', ['Money spent', 'Money earned from business operations', 'Money borrowed', 'Money saved'], 1],
+            ['What is an expense?', ['Money earned', 'Money spent to generate revenue', 'Money borrowed', 'Money invested'], 1],
+            ['What is the accounting cycle?', ['Monthly process', 'Steps to record and report financial transactions', 'Yearly process', 'Daily process'], 1]
+        ];
+        $questions = array_slice($accounting_questions, 0, $count);
+    // Check for Management
+    } elseif (strpos($category_lower, 'management') !== false) {
+        $mgmt_questions = [
+            ['What are the four functions of management?', ['Planning, Organizing, Leading, Controlling', 'Hiring, Firing, Training, Paying', 'Buying, Selling, Marketing, Accounting', 'Reading, Writing, Speaking, Listening'], 0],
+            ['What is leadership?', ['Having authority', 'Influencing others to achieve goals', 'Being the boss', 'Making decisions'], 1],
+            ['What is delegation?', ['Firing employees', 'Assigning tasks to others', 'Hiring new staff', 'Setting goals'], 1],
+            ['What is organizational culture?', ['The building design', 'The shared values and beliefs of an organization', 'The profit margin', 'The number of employees'], 1],
+            ['What is strategic planning?', ['Daily operations', 'Long-term goal setting and planning', 'Employee scheduling', 'Budget preparation'], 1],
+            ['What is motivation in management?', ['Forcing employees', 'Inspiring employees to perform', 'Paying high salaries', 'Providing benefits'], 1],
+            ['What is organizational structure?', ['Building layout', 'How tasks are divided and coordinated', 'Employee hierarchy', 'Company policies'], 1],
+            ['What is change management?', ['Firing employees', 'Managing organizational changes', 'Changing policies', 'Moving offices'], 1],
+            ['What is team building?', ['Building physical teams', 'Creating effective work groups', 'Hiring teams', 'Training individuals'], 1],
+            ['What is performance management?', ['Managing salaries', 'Monitoring and improving employee performance', 'Managing schedules', 'Managing budgets'], 1]
+        ];
+        $questions = array_slice($mgmt_questions, 0, $count);
+    // Check for Philosophy
+    } elseif (strpos($category_lower, 'philosophy') !== false) {
+        $phil_questions = [
+            ['What is philosophy?', ['The study of plants', 'The study of fundamental questions about existence', 'The study of history', 'The study of mathematics'], 1],
+            ['Who said "I think, therefore I am"?', ['Plato', 'Aristotle', 'Descartes', 'Socrates'], 2],
+            ['What is ethics?', ['The study of right and wrong', 'The study of beauty', 'The study of knowledge', 'The study of reality'], 0],
+            ['What is metaphysics?', ['The study of physics', 'The study of the nature of reality', 'The study of medicine', 'The study of chemistry'], 1],
+            ['What is epistemology?', ['The study of knowledge', 'The study of beauty', 'The study of ethics', 'The study of politics'], 0],
+            ['Who was the teacher of Plato?', ['Aristotle', 'Socrates', 'Descartes', 'Kant'], 1],
+            ['What is the Socratic method?', ['Teaching by telling', 'Teaching through questioning', 'Teaching by example', 'Teaching by testing'], 1],
+            ['What is existentialism?', ['The study of existence', 'A philosophical movement emphasizing individual existence', 'The study of logic', 'The study of ethics'], 1],
+            ['What is utilitarianism?', ['The greatest good for the greatest number', 'Individual rights', 'Divine command', 'Natural law'], 0],
+            ['What is the categorical imperative?', ['A moral rule', 'Kant\'s moral principle', 'A legal rule', 'A religious rule'], 1]
+        ];
+        $questions = array_slice($phil_questions, 0, $count);
     } else {
+        // Default questions for any category
         $general_questions = [
             ['What is teamwork?', ['Working alone', 'Collaborating with others', 'Competing', 'Avoiding others'], 1],
             ['What is critical thinking?', ['Memorizing facts', 'Analyzing and evaluating information', 'Following instructions', 'Guessing answers'], 1],
-            ['What is the importance of reading?', ['To pass time', 'To gain knowledge and improve vocabulary', 'To avoid talking', 'To look busy'], 1]
+            ['What is the importance of reading?', ['To pass time', 'To gain knowledge and improve vocabulary', 'To avoid talking', 'To look busy'], 1],
+            ['What is time management?', ['Working all day', 'Organizing and planning time effectively', 'Working fast', 'Avoiding work'], 1],
+            ['What is problem-solving?', ['Avoiding problems', 'Finding solutions to challenges', 'Creating problems', 'Ignoring issues'], 1]
         ];
         $questions = array_slice($general_questions, 0, $count);
     }
@@ -501,7 +642,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         
                     }
                     
-                    // Generate category-specific questions
+                    // Generate ALL questions from all categories first
+                    $all_questions = [];
+                    $used_questions = []; // Track used questions to prevent duplicates
+                    
                     foreach ($category_names as $category) {
                         $cat_id = $category['id'];
                         $cat_name = $category['name'];
@@ -511,26 +655,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         error_log("Category: $cat_name, Generated questions: " . count($questions_for_category));
                         
                         foreach ($questions_for_category as $q) {
-                            $category_questions[] = [
-                                'category_id' => $cat_id,
-                                'question' => $q['question'],
-                                'options' => $q['options'],
-                                'correct' => $q['correct']
-                            ];
+                            // Check if this question text is already used
+                            $question_text = $q['question'];
+                            if (!in_array($question_text, $used_questions)) {
+                                // Randomize the answer positions
+                                $randomized_q = randomizeAnswers($q);
+                                
+                                $all_questions[] = [
+                                    'category_id' => $cat_id,
+                                    'question' => $randomized_q['question'],
+                                    'options' => $randomized_q['options'],
+                                    'correct' => $randomized_q['correct']
+                                ];
+                                
+                                // Mark this question as used
+                                $used_questions[] = $question_text;
+                            }
                         }
                     }
                     
-                    // Debug: Log category questions generated
-                    error_log("Generated " . count($category_questions) . " questions for exam ID: " . $exam_id);
-                    
-                    
-                    // Create questions for the exam
-                    $questions_created = 0;
-                    
-                    // Use category-specific questions
-                    for ($i = 0; $i < min($total_questions, count($category_questions)); $i++) {
-                        $question_data = $category_questions[$i];
+                    // Generate additional questions if needed
+                    if (count($all_questions) < $total_questions) {
+                        $additional_needed = $total_questions - count($all_questions);
+                        $questions_per_category = ceil($additional_needed / count($category_names));
                         
+                        foreach ($category_names as $category) {
+                            $cat_id = $category['id'];
+                            $cat_name = $category['name'];
+                            
+                            // Generate additional questions for this category
+                            $additional_questions = generateAdditionalCategoryQuestions($cat_name, $questions_per_category);
+                            
+                            foreach ($additional_questions as $q) {
+                                if (count($all_questions) >= $total_questions) break;
+                                
+                                // Check if this question text is already used
+                                $question_text = $q['question'];
+                                if (!in_array($question_text, $used_questions)) {
+                                    $all_questions[] = [
+                                        'category_id' => $cat_id,
+                                        'question' => $q['question'],
+                                        'options' => $q['options'],
+                                        'correct' => $q['correct']
+                                    ];
+                                    
+                                    // Mark this question as used
+                                    $used_questions[] = $question_text;
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Shuffle all questions to randomize the order
+                    shuffle($all_questions);
+                    
+                    // Debug: Log total questions generated
+                    error_log("Generated " . count($all_questions) . " unique questions for exam ID: " . $exam_id);
+                    
+                    // Create questions for the exam in random order
+                    $questions_created = 0;
+                    $questions_to_use = array_slice($all_questions, 0, $total_questions);
+                    
+                    foreach ($questions_to_use as $question_data) {
                         // Insert question
                         $question_stmt = $pdo->prepare("INSERT INTO questions (exam_id, category_id, question_text, question_type, points) VALUES (?, ?, ?, 'multiple_choice', 1)");
                         if ($question_stmt->execute([$exam_id, $question_data['category_id'], $question_data['question']])) {
@@ -543,38 +729,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $option_stmt->execute([$question_id, $option_text, $is_correct]);
                             }
                             $questions_created++;
-                        }
-                    }
-                    
-                    // If we need more questions, create additional category-specific ones
-                    if ($questions_created < $total_questions) {
-                        $additional_needed = $total_questions - $questions_created;
-                        $questions_per_category = ceil($additional_needed / count($category_names));
-                        
-                        foreach ($category_names as $category) {
-                            $cat_id = $category['id'];
-                            $cat_name = $category['name'];
-                            
-                            // Generate additional questions for this category
-                            $additional_questions = generateAdditionalCategoryQuestions($cat_name, $questions_per_category);
-                            
-                            foreach ($additional_questions as $q) {
-                                if ($questions_created >= $total_questions) break;
-                                
-                                // Insert question
-                                $question_stmt = $pdo->prepare("INSERT INTO questions (exam_id, category_id, question_text, question_type, points) VALUES (?, ?, ?, 'multiple_choice', 1)");
-                                if ($question_stmt->execute([$exam_id, $cat_id, $q['question']])) {
-                                    $question_id = $pdo->lastInsertId();
-                                    
-                                    // Insert options
-                                    foreach ($q['options'] as $index => $option_text) {
-                                        $is_correct = ($index == $q['correct']) ? 1 : 0;
-                                        $option_stmt = $pdo->prepare("INSERT INTO question_options (question_id, option_text, is_correct) VALUES (?, ?, ?)");
-                                        $option_stmt->execute([$question_id, $option_text, $is_correct]);
-                                    }
-                                    $questions_created++;
-                                }
-                            }
                         }
                     }
                     
@@ -863,7 +1017,7 @@ if ($selected_exam_id) {
                         <div class="flex items-center space-x-4">
                             <div class="relative">
                                 <button id="profileDropdownBtn" class="flex items-center space-x-2 hover:bg-gray-50 rounded-lg px-2 py-1 transition-colors">
-                                    <img src="<?php echo $__itProfileImg; ?>" 
+                                    <img src="<?php echo $__itProfileImg; ?>?v=<?php echo time(); ?>" 
                                          alt="Profile" class="w-8 h-8 rounded-full">
                                     <span class="text-sm font-medium text-gray-700"><?php echo htmlspecialchars($__itDisplayName); ?></span>
                                     <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -887,10 +1041,10 @@ if ($selected_exam_id) {
                                             </svg>
                                             Logout
                                         </a>
-                                    </div>
-                                </div>
-                            </div>
                         </div>
+                    </div>
+                            </div>
+                            </div>
                     </div>
                 </div>
             </header>
@@ -1096,11 +1250,11 @@ if ($selected_exam_id) {
                                                                     title="Edit Exam">
                                                                 <i class="fas fa-edit"></i>
                                                             </button>
-                                                            <button onclick="deleteExam(<?php echo $exam['id']; ?>, '<?php echo htmlspecialchars($exam['title']); ?>')" 
+                                                        <button onclick="deleteExam(<?php echo $exam['id']; ?>, '<?php echo htmlspecialchars($exam['title']); ?>')" 
                                                                     class="text-red-600 hover:text-red-900"
                                                                     title="Delete Exam">
-                                                                <i class="fas fa-trash"></i>
-                                                            </button>
+                                                            <i class="fas fa-trash"></i>
+                                                        </button>
                                                         </div>
                                                     </td>
                                                 </tr>

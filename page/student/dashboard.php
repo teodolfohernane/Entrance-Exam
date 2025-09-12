@@ -44,8 +44,8 @@ try {
     // Get passed/failed statistics
     $result_stmt = $pdo->prepare("
         SELECT 
-            COUNT(CASE WHEN ea.score >= e.passing_score THEN 1 END) as passed,
-            COUNT(CASE WHEN ea.score < e.passing_score THEN 1 END) as failed
+            COUNT(CASE WHEN ea.percentage >= e.passing_score THEN 1 END) as passed,
+            COUNT(CASE WHEN ea.percentage < e.passing_score THEN 1 END) as failed
         FROM exam_attempts ea 
         JOIN exams e ON ea.exam_id = e.id 
         WHERE ea.student_id = ? AND ea.status = 'completed'
