@@ -146,9 +146,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="user-id" content="<?php echo $_SESSION['user_id']; ?>">
     <title>Settings - Student Portal</title>
     <link rel="stylesheet" href="../../assets/css/main.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script>
+        window.userId = <?php echo $_SESSION['user_id']; ?>;
+    </script>
     <style>
         :root {
             --primary-color: #2EB62C;
@@ -851,5 +855,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             document.getElementById(`${tabName}-tab`).classList.add('active');
         }
     </script>
+    <script src="../../assets/js/activity-tracker.js"></script>
+    <script src="../../assets/js/session-tracker.js"></script>
 </body>
 </html>

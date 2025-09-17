@@ -153,6 +153,21 @@ function getActiveClasses($page, $current_page) {
 
  
             
+            <!-- MONITORING -->
+            <li>
+                <h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 px-3">MONITORING</h4>
+                <ul class="space-y-1">
+                    <li>
+                        <a href="monitoring.php" class="<?php echo getActiveClasses('monitoring.php', $current_page); ?>">
+                            <svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd"/>
+                            </svg>
+                            System Monitor
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
             <!-- STUDENTS -->
             <li class="mb-4">
                 <h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">System</h4>

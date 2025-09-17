@@ -73,9 +73,13 @@ $pass_rate = $total_exams > 0 ? ($passed_exams / $total_exams) * 100 : 0;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="user-id" content="<?php echo $_SESSION['user_id']; ?>">
     <title>My Results - Student Portal</title>
     <link rel="stylesheet" href="../../assets/css/main.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script>
+        window.userId = <?php echo $_SESSION['user_id']; ?>;
+    </script>
     <!-- EmailJS -->
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
     <style>
@@ -828,5 +832,7 @@ $pass_rate = $total_exams > 0 ? ($passed_exams / $total_exams) * 100 : 0;
             <?php endif; ?>
         });
     </script>
+    <script src="../../assets/js/activity-tracker.js"></script>
+    <script src="../../assets/js/session-tracker.js"></script>
 </body>
 </html>

@@ -62,6 +62,7 @@ if (isset($_POST['register'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="user-id" content="<?php echo isset($_SESSION['user_id']) ? $_SESSION['user_id'] : ''; ?>">
     <title>Login - Entrance Exam System</title>
     <style>
         * {
@@ -366,5 +367,6 @@ if (isset($_POST['register'])) {
             }
         }
     </script>
+    <script src="assets/js/session-tracker.js"></script>
 </body>
 </html>

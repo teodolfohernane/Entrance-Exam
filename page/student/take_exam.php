@@ -127,6 +127,16 @@ try {
     exit();
 }
 
+// Get active exam policy
+$policy = null;
+try {
+    $policy_stmt = $pdo->prepare("SELECT * FROM exam_policies WHERE is_active = TRUE ORDER BY created_at DESC LIMIT 1");
+    $policy_stmt->execute();
+    $policy = $policy_stmt->fetch(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    // Policy fetch failed, continue without policy
+}
+
 // Fetch questions from database that were created by admin
 $questions = [];
 try {
@@ -333,9 +343,13 @@ function generateCategoryQuestions($category_name) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="user-id" content="<?php echo $_SESSION['user_id']; ?>">
     <title>Take Exam - <?php echo htmlspecialchars($exam['title']); ?></title>
     <link rel="stylesheet" href="../../assets/css/main.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script>
+        window.userId = <?php echo $_SESSION['user_id']; ?>;
+    </script>
     <style>
         :root {
             --primary-color: #2EB62C;
@@ -422,6 +436,63 @@ function generateCategoryQuestions($category_name) {
             color: var(--text-primary);
             font-weight: 500;
             font-size: 14px;
+        }
+        
+        .policy-section {
+            background: var(--white);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            margin-bottom: 24px;
+            overflow: hidden;
+            box-shadow: var(--shadow);
+            transition: box-shadow 0.3s ease;
+        }
+        
+        .policy-section:hover {
+            box-shadow: var(--shadow-hover);
+        }
+        
+        .policy-header {
+            background: linear-gradient(135deg, var(--primary-color), var(--primary-dark));
+            color: white;
+            padding: 20px 30px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .policy-header i {
+            font-size: 18px;
+            color: #ffc107;
+        }
+        
+        .policy-header h3 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        
+        .policy-content {
+            padding: 30px;
+        }
+        
+        .policy-content h4 {
+            color: var(--text-primary);
+            font-size: 20px;
+            font-weight: 600;
+            margin: 0 0 20px 0;
+            padding-bottom: 12px;
+            border-bottom: 2px solid var(--border-color);
+        }
+        
+        .policy-text {
+            color: var(--text-secondary);
+            line-height: 1.7;
+            font-size: 15px;
+            background: rgba(46, 182, 44, 0.02);
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid rgba(46, 182, 44, 0.1);
         }
         
         .timer-section {
@@ -671,6 +742,31 @@ function generateCategoryQuestions($category_name) {
             .timer-display {
                 font-size: 20px;
             }
+            
+            .policy-section {
+                margin-bottom: 20px;
+            }
+            
+            .policy-header {
+                padding: 16px 20px;
+            }
+            
+            .policy-header h3 {
+                font-size: 16px;
+            }
+            
+            .policy-content {
+                padding: 20px;
+            }
+            
+            .policy-content h4 {
+                font-size: 18px;
+            }
+            
+            .policy-text {
+                padding: 20px;
+                font-size: 14px;
+            }
         }
         
         .dashboard-icon {
@@ -724,6 +820,21 @@ function generateCategoryQuestions($category_name) {
                     <span>Strand: <?php echo htmlspecialchars($exam['strand_name'] ?? 'General'); ?></span>
                 </div>
             </div>
+            
+            <?php if ($policy): ?>
+            <div class="policy-section">
+                <div class="policy-header">
+                    <i class="fas fa-gavel"></i>
+                    <h3>Exam Policy</h3>
+                </div>
+                <div class="policy-content">
+                    <h4><?php echo htmlspecialchars($policy['title']); ?></h4>
+                    <div class="policy-text">
+                        <?php echo nl2br(htmlspecialchars($policy['content'])); ?>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
             
             <div class="timer-section">
                 <div class="timer-label">
@@ -1312,5 +1423,7 @@ function generateCategoryQuestions($category_name) {
             localStorage.removeItem(storageKey);
         });
     </script>
+    <script src="../../assets/js/activity-tracker.js"></script>
+    <script src="../../assets/js/session-tracker.js"></script>
 </body>
 </html>

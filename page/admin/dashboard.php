@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/database.php';
 if (session_status() === PHP_SESSION_NONE) { @session_start(); }
 
+
 // Resolve current user's display name and profile image
 $__itDisplayName = 'Admin';
 $__itProfileImg = '';
@@ -265,60 +266,53 @@ try {
                         <div class="text-sm text-gray-500 mt-1">All time</div>
                     </div>
 
-                    <!-- Daily Exams -->
+                    <!-- Active Exams -->
                     <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-yellow-600" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
+                                <div class="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-orange-600" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clip-rule="evenodd"/>
                                     </svg>
-                </div>
-                                <span class="text-sm text-gray-600">Daily</span>
-                            </div>
-                        </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsDaily); ?></div>
-                        <div class="text-sm text-gray-500 mt-1">Today</div>
-            </div>
-                    
-                    <!-- Weekly Exams -->
-                    <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
-                        <div class="flex items-center justify-between mb-4">
-                            <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-indigo-600" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
-                                </svg>
                                 </div>
-                                <span class="text-sm text-gray-600">Weekly</span>
+                                <span class="text-sm text-gray-600">Active Exams</span>
                             </div>
                         </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsWeekly); ?></div>
-                        <div class="text-sm text-gray-500 mt-1">This week</div>
+                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format(fetchCount($pdo, 'SELECT COUNT(*) FROM exams WHERE is_active = TRUE')); ?></div>
+                        <div class="text-sm text-gray-500 mt-1">Available now</div>
                     </div>
-                </div>
-                
-                <!-- Additional Cards Row -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                    <!-- Monthly Exams -->
+
+                    <!-- Exam Statistics (Combined) -->
                     <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center">
-                                    <svg class="w-5 h-5 text-red-600" fill="currentColor" viewBox="0 0 20 20">
+                                <div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-5 h-5 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
                                         <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/>
                                     </svg>
                                 </div>
-                                <span class="text-sm text-gray-600">Monthly</span>
+                                <span class="text-sm text-gray-600">Exam Statistics</span>
+                            </div>
+                            <div class="relative">
+                                <select id="examPeriodSelect" class="appearance-none bg-gray-50 border border-gray-200 rounded-lg px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <option value="daily">Daily</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="monthly">Monthly</option>
+                                </select>
+                                <div class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+                                    <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                    </svg>
+                                </div>
                             </div>
                         </div>
-                        <div class="text-3xl font-bold text-gray-900"><?php echo number_format($totalExamsMonthly); ?></div>
-                        <div class="text-sm text-gray-500 mt-1">This month</div>
+                        <div class="text-3xl font-bold text-gray-900" id="examCount"><?php echo number_format($totalExamsDaily); ?></div>
+                        <div class="text-sm text-gray-500 mt-1" id="examPeriod">Today</div>
                     </div>
 
                     <!-- Pass Rate -->
                     <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200 card-hover">
-                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
                                     <svg class="w-5 h-5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
@@ -505,6 +499,30 @@ try {
              if (!button.contains(e.target) && !dropdown.contains(e.target)) {
                  dropdown.classList.add('hidden');
              }
+         });
+
+         // Exam Statistics Dropdown Handler
+         const examData = {
+             daily: {
+                 count: <?php echo $totalExamsDaily; ?>,
+                 period: 'Today'
+             },
+             weekly: {
+                 count: <?php echo $totalExamsWeekly; ?>,
+                 period: 'This week'
+             },
+             monthly: {
+                 count: <?php echo $totalExamsMonthly; ?>,
+                 period: 'This month'
+             }
+         };
+
+         document.getElementById('examPeriodSelect').addEventListener('change', function() {
+             const selectedPeriod = this.value;
+             const data = examData[selectedPeriod];
+             
+             document.getElementById('examCount').textContent = data.count.toLocaleString();
+             document.getElementById('examPeriod').textContent = data.period;
          });
     </script>
 </body>

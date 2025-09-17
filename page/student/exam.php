@@ -239,18 +239,59 @@ if (isset($_POST['start_exam'])) {
     }
 }
 
-// Fetch available exams
+// Fetch available exams organized by strand
 try {
     $exams_stmt = $pdo->query("
         SELECT e.*, s.name as strand_name 
         FROM exams e 
         LEFT JOIN strands s ON e.strand_id = s.id 
         WHERE e.is_active = TRUE 
-        ORDER BY e.created_at DESC
+        ORDER BY s.name, e.created_at DESC
     ");
-    $exams = $exams_stmt->fetchAll(PDO::FETCH_ASSOC);
+    $all_exams = $exams_stmt->fetchAll(PDO::FETCH_ASSOC);
+    
+    // Organize exams by strand
+    $exams_by_strand = [
+        'HUMMS' => [],
+        'ABM' => [],
+        'STEM' => []
+    ];
+    
+    foreach ($all_exams as $exam) {
+        $strand = $exam['strand_name'] ?? '';
+        // Normalize strand names to match our tabs
+        if (stripos($strand, 'HUMMS') !== false || stripos($strand, 'Humanities') !== false || stripos($strand, 'Social') !== false) {
+            $exams_by_strand['HUMMS'][] = $exam;
+        } elseif (stripos($strand, 'ABM') !== false || stripos($strand, 'Accountancy') !== false || stripos($strand, 'Business') !== false || stripos($strand, 'Management') !== false) {
+            $exams_by_strand['ABM'][] = $exam;
+        } elseif (stripos($strand, 'STEM') !== false || stripos($strand, 'Science') !== false || stripos($strand, 'Technology') !== false || stripos($strand, 'Engineering') !== false || stripos($strand, 'Mathematics') !== false) {
+            $exams_by_strand['STEM'][] = $exam;
+        } else {
+            // If no clear match, try to categorize based on exam title or description
+            $title = strtolower($exam['title'] ?? '');
+            $description = strtolower($exam['description'] ?? '');
+            
+            if (stripos($title, 'humms') !== false || stripos($title, 'humanities') !== false || stripos($title, 'social') !== false ||
+                stripos($description, 'humms') !== false || stripos($description, 'humanities') !== false || stripos($description, 'social') !== false) {
+                $exams_by_strand['HUMMS'][] = $exam;
+            } elseif (stripos($title, 'abm') !== false || stripos($title, 'accountancy') !== false || stripos($title, 'business') !== false ||
+                     stripos($description, 'abm') !== false || stripos($description, 'accountancy') !== false || stripos($description, 'business') !== false) {
+                $exams_by_strand['ABM'][] = $exam;
+            } elseif (stripos($title, 'stem') !== false || stripos($title, 'science') !== false || stripos($title, 'math') !== false ||
+                     stripos($description, 'stem') !== false || stripos($description, 'science') !== false || stripos($description, 'math') !== false) {
+                $exams_by_strand['STEM'][] = $exam;
+            } else {
+                // Default to STEM if no clear categorization
+                $exams_by_strand['STEM'][] = $exam;
+            }
+        }
+    }
 } catch (PDOException $e) {
-$exams = [];
+    $exams_by_strand = [
+        'HUMMS' => [],
+        'ABM' => [],
+        'STEM' => []
+    ];
 }
 
 // Get student's exam attempts (only completed ones for history display)
@@ -316,9 +357,13 @@ try {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="user-id" content="<?php echo $_SESSION['user_id']; ?>">
     <title>Take Exam - Student Portal</title>
     <link rel="stylesheet" href="../../assets/css/main.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script>
+        window.userId = <?php echo $_SESSION['user_id']; ?>;
+    </script>
     <style>
         :root {
             --primary-color: #2EB62C;
@@ -523,6 +568,63 @@ try {
             gap: 25px;
             margin-bottom: 40px;
         }
+
+        /* Tab Styles */
+        .tab-container {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+
+        .tab-header {
+            display: flex;
+            border-bottom: 1px solid #e5e7eb;
+            background: #f9fafb;
+            border-radius: 15px 15px 0 0;
+        }
+
+        .tab-button {
+            flex: 1;
+            padding: 15px 20px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            color: #6b7280;
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+        }
+
+        .tab-button:hover {
+            background: #f3f4f6;
+            color: #374151;
+        }
+
+        .tab-button.active {
+            color: #2EB62C;
+            border-bottom-color: #2EB62C;
+            background: white;
+        }
+
+        .tab-content {
+            display: none;
+            padding: 25px;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .tab-badge {
+            background: #ef4444;
+            color: white;
+            border-radius: 12px;
+            padding: 2px 8px;
+            font-size: 12px;
+            margin-left: 8px;
+        }
         
         .exam-card {
             background: white;
@@ -623,63 +725,162 @@ try {
         
         .attempts-section {
             background: white;
-            padding: 25px;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            border: 1px solid #e5e7eb;
         }
         
         .section-title {
-            color: #2c3e50;
-            font-size: 20px;
-            font-weight: 600;
-            margin-bottom: 20px;
-        }
-        
-        .attempt-item {
+            color: #1f2937;
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 25px;
+            padding-bottom: 10px;
+            border-bottom: 3px solid #2EB62C;
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            padding: 15px;
-            border: 1px solid #e9ecef;
+            gap: 10px;
+        }
+        
+        .section-title::before {
+            content: "📊";
+            font-size: 20px;
+        }
+        
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            background: white;
             border-radius: 8px;
-            margin-bottom: 10px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
         }
         
-        .attempt-info {
-            flex: 1;
-        }
-        
-        .attempt-exam {
+        .history-table th {
+            background: #f8fafc;
+            color: #374151;
             font-weight: 600;
-            color: #2c3e50;
-        }
-        
-        .attempt-details {
-            color: #6c757d;
             font-size: 14px;
-            margin-top: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 15px 20px;
+            text-align: left;
+            border-bottom: 2px solid #e5e7eb;
         }
         
-        .attempt-status {
-            padding: 4px 12px;
-            border-radius: 15px;
-            font-size: 12px;
+        .history-table td {
+            padding: 18px 20px;
+            border-bottom: 1px solid #f3f4f6;
+            vertical-align: middle;
+        }
+        
+        .history-table tr:hover {
+            background: #f9fafb;
+        }
+        
+        .history-table tr:last-child td {
+            border-bottom: none;
+        }
+        
+        .exam-name {
+            font-weight: 600;
+            color: #1f2937;
+            font-size: 16px;
+            margin-bottom: 4px;
+        }
+        
+        .exam-strand {
+            color: #6b7280;
+            font-size: 13px;
             font-weight: 500;
         }
         
+        .attempt-number {
+            background: #e5e7eb;
+            color: #374151;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            display: inline-block;
+        }
+        
+        .attempt-details {
+            color: #6b7280;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        
+        .attempt-details strong {
+            color: #374151;
+            font-weight: 600;
+        }
+        
+        .attempt-status {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            display: inline-block;
+        }
+        
         .status-completed {
-            background: #d4edda;
-            color: #155724;
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
         }
         
         .status-in-progress {
-            background: #fff3cd;
-            color: #856404;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
         }
         
         .status-failed {
-            background: #f8d7da;
-            color: #721c24;
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        
+        .score-display {
+            font-weight: 700;
+            font-size: 16px;
+        }
+        
+        .score-passed {
+            color: #059669;
+        }
+        
+        .score-failed {
+            color: #dc2626;
+        }
+        
+        .no-history {
+            text-align: center;
+            padding: 60px 20px;
+            color: #6b7280;
+        }
+        
+        .no-history i {
+            font-size: 48px;
+            color: #d1d5db;
+            margin-bottom: 20px;
+        }
+        
+        .no-history h3 {
+            color: #374151;
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+        
+        .no-history p {
+            font-size: 14px;
+            line-height: 1.5;
         }
         
         .alert {
@@ -785,15 +986,40 @@ try {
                     </div>
                 <?php endif; ?>
                 
+                <!-- Tab Container -->
+                <div class="tab-container">
+                    <div class="tab-header">
+                        <button class="tab-button active" onclick="showTab('humms')">
+                            HUMMS
+                            <?php if (!empty($exams_by_strand['HUMMS'])): ?>
+                                <span class="tab-badge"><?php echo count($exams_by_strand['HUMMS']); ?></span>
+                            <?php endif; ?>
+                        </button>
+                        <button class="tab-button" onclick="showTab('abm')">
+                            ABM
+                            <?php if (!empty($exams_by_strand['ABM'])): ?>
+                                <span class="tab-badge"><?php echo count($exams_by_strand['ABM']); ?></span>
+                            <?php endif; ?>
+                        </button>
+                        <button class="tab-button" onclick="showTab('stem')">
+                            STEM
+                            <?php if (!empty($exams_by_strand['STEM'])): ?>
+                                <span class="tab-badge"><?php echo count($exams_by_strand['STEM']); ?></span>
+                            <?php endif; ?>
+                        </button>
+                    </div>
+
+                    <!-- HUMMS Tab -->
+                    <div id="humms" class="tab-content active">
                 <div class="exam-grid">
-                    <?php if (empty($exams)): ?>
+                            <?php if (empty($exams_by_strand['HUMMS'])): ?>
                         <div class="exam-card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
                             <i class="fas fa-clipboard-list" style="font-size: 48px; color: #e9ecef; margin-bottom: 20px;"></i>
-                            <h3 style="color: #6c757d; margin-bottom: 10px;">No Exams Available</h3>
-                            <p style="color: #6c757d;">There are currently no active exams available. Please check back later.</p>
+                                    <h3 style="color: #6c757d; margin-bottom: 10px;">No HUMMS Exams Available</h3>
+                                    <p style="color: #6c757d;">There are currently no active HUMMS exams available.</p>
                         </div>
                     <?php else: ?>
-                        <?php foreach ($exams as $exam): ?>
+                                <?php foreach ($exams_by_strand['HUMMS'] as $exam): ?>
                             <?php
                             // Check student's completed attempts for this exam
                             $student_exam_attempts = array_filter($all_attempts, function($attempt) use ($exam) {
@@ -863,35 +1089,275 @@ try {
                             </div>
                         <?php endforeach; ?>
                     <?php endif; ?>
+                        </div>
                 </div>
                 
-                <?php if (!empty($student_attempts)): ?>
-                    <div class="attempts-section">
-                        <h2 class="section-title">Your Exam History</h2>
-                        <?php foreach ($student_attempts as $attempt): ?>
-                            <div class="attempt-item">
-                                <div class="attempt-info">
-                                    <div class="attempt-exam"><?php echo htmlspecialchars($attempt['exam_title']); ?></div>
-                                    <div class="attempt-details">
-                                        Attempt #<?php echo $attempt['attempt_number']; ?> • 
-                                        Started: <?php echo date('M j, Y g:i A', strtotime($attempt['start_time'])); ?>
-                                        <?php if ($attempt['end_time']): ?>
-                                            • Completed: <?php echo date('M j, Y g:i A', strtotime($attempt['end_time'])); ?>
-                                            <?php if ($attempt['percentage']): ?>
-                                                • Score: <?php echo number_format($attempt['percentage'], 1); ?>%
+                    <!-- ABM Tab -->
+                    <div id="abm" class="tab-content">
+                        <div class="exam-grid">
+                            <?php if (empty($exams_by_strand['ABM'])): ?>
+                                <div class="exam-card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
+                                    <i class="fas fa-clipboard-list" style="font-size: 48px; color: #e9ecef; margin-bottom: 20px;"></i>
+                                    <h3 style="color: #6c757d; margin-bottom: 10px;">No ABM Exams Available</h3>
+                                    <p style="color: #6c757d;">There are currently no active ABM exams available.</p>
+                                </div>
+                            <?php else: ?>
+                                <?php foreach ($exams_by_strand['ABM'] as $exam): ?>
+                                    <?php
+                                    // Check student's completed attempts for this exam
+                                    $student_exam_attempts = array_filter($all_attempts, function($attempt) use ($exam) {
+                                        return $attempt['exam_id'] == $exam['id'];
+                                    });
+                                    $completed_count = count($student_exam_attempts);
+                                    $can_take_exam = $completed_count < $exam['attempts_allowed'];
+                                    ?>
+                                    <div class="exam-card">
+                                        <div class="exam-header">
+                                            <div>
+                                                <h3 class="exam-title"><?php echo htmlspecialchars($exam['title']); ?></h3>
+                                                <span class="exam-strand"><?php echo htmlspecialchars($exam['strand_name'] ?? 'General'); ?></span>
+                                            </div>
+                                        </div>
+                                        
+                                        <?php if ($exam['description']): ?>
+                                            <p class="exam-description"><?php echo htmlspecialchars($exam['description']); ?></p>
+                                        <?php endif; ?>
+                                        
+                                        <div class="exam-details">
+                                            <div class="detail-item">
+                                                <i class="fas fa-clock"></i>
+                                                <span><?php echo $exam['duration_minutes']; ?> minutes</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-question-circle"></i>
+                                                <span><?php echo $exam['total_questions']; ?> questions</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-redo"></i>
+                                                <span><?php echo $exam['attempts_allowed']; ?> attempts allowed</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-trophy"></i>
+                                                <span><?php echo $exam['passing_score']; ?>% to pass</span>
+                                            </div>
+                                        </div>
+                                        
+                                        <div class="exam-actions">
+                                            <?php if ($can_take_exam): ?>
+                                                <form method="POST" style="display: inline;">
+                                                    <input type="hidden" name="exam_id" value="<?php echo $exam['id']; ?>">
+                                                    <button type="submit" name="start_exam" class="btn">
+                                                        <i class="fas fa-play"></i> Start Exam
+                                                    </button>
+                                                </form>
+                                            <?php else: ?>
+                                                <button class="btn" disabled>
+                                                    <i class="fas fa-ban"></i> Max Attempts Reached
+                                                </button>
                                             <?php endif; ?>
+                                            
+                                            <a href="results.php" class="btn btn-secondary">
+                                                <i class="fas fa-chart-line"></i> View Results
+                                            </a>
+                                        </div>
+                                        
+                                        <?php if ($completed_count > 0): ?>
+                                            <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #e9ecef;">
+                                                <small style="color: #6c757d;">
+                                                    <i class="fas fa-history"></i> 
+                                                    Completed: <?php echo $completed_count; ?> attempt(s)
+                                                </small>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <!-- STEM Tab -->
+                    <div id="stem" class="tab-content">
+                        <div class="exam-grid">
+                            <?php if (empty($exams_by_strand['STEM'])): ?>
+                                <div class="exam-card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
+                                    <i class="fas fa-clipboard-list" style="font-size: 48px; color: #e9ecef; margin-bottom: 20px;"></i>
+                                    <h3 style="color: #6c757d; margin-bottom: 10px;">No STEM Exams Available</h3>
+                                    <p style="color: #6c757d;">There are currently no active STEM exams available.</p>
+                                </div>
+                            <?php else: ?>
+                                <?php foreach ($exams_by_strand['STEM'] as $exam): ?>
+                                    <?php
+                                    // Check student's completed attempts for this exam
+                                    $student_exam_attempts = array_filter($all_attempts, function($attempt) use ($exam) {
+                                        return $attempt['exam_id'] == $exam['id'];
+                                    });
+                                    $completed_count = count($student_exam_attempts);
+                                    $can_take_exam = $completed_count < $exam['attempts_allowed'];
+                                    ?>
+                                    <div class="exam-card">
+                                        <div class="exam-header">
+                                            <div>
+                                                <h3 class="exam-title"><?php echo htmlspecialchars($exam['title']); ?></h3>
+                                                <span class="exam-strand"><?php echo htmlspecialchars($exam['strand_name'] ?? 'General'); ?></span>
+                                            </div>
+                                        </div>
+                                        
+                                        <?php if ($exam['description']): ?>
+                                            <p class="exam-description"><?php echo htmlspecialchars($exam['description']); ?></p>
+                                        <?php endif; ?>
+                                        
+                                        <div class="exam-details">
+                                            <div class="detail-item">
+                                                <i class="fas fa-clock"></i>
+                                                <span><?php echo $exam['duration_minutes']; ?> minutes</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-question-circle"></i>
+                                                <span><?php echo $exam['total_questions']; ?> questions</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-redo"></i>
+                                                <span><?php echo $exam['attempts_allowed']; ?> attempts allowed</span>
+                                            </div>
+                                            <div class="detail-item">
+                                                <i class="fas fa-trophy"></i>
+                                                <span><?php echo $exam['passing_score']; ?>% to pass</span>
+                                            </div>
+                                        </div>
+                                        
+                                        <div class="exam-actions">
+                                            <?php if ($can_take_exam): ?>
+                                                <form method="POST" style="display: inline;">
+                                                    <input type="hidden" name="exam_id" value="<?php echo $exam['id']; ?>">
+                                                    <button type="submit" name="start_exam" class="btn">
+                                                        <i class="fas fa-play"></i> Start Exam
+                                                    </button>
+                                                </form>
+                                            <?php else: ?>
+                                                <button class="btn" disabled>
+                                                    <i class="fas fa-ban"></i> Max Attempts Reached
+                                                </button>
+                                            <?php endif; ?>
+                                            
+                                            <a href="results.php" class="btn btn-secondary">
+                                                <i class="fas fa-chart-line"></i> View Results
+                                            </a>
+                                        </div>
+                                        
+                                        <?php if ($completed_count > 0): ?>
+                                            <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #e9ecef;">
+                                                <small style="color: #6c757d;">
+                                                    <i class="fas fa-history"></i> 
+                                                    Completed: <?php echo $completed_count; ?> attempt(s)
+                                                </small>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                </div>
+                
+                    <div class="attempts-section">
+                    <h2 class="section-title">Academic Performance Record</h2>
+                    <?php if (!empty($student_attempts)): ?>
+                        <table class="history-table">
+                            <thead>
+                                <tr>
+                                    <th>Exam Details</th>
+                                    <th>Attempt</th>
+                                    <th>Date & Time</th>
+                                    <th>Score</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                        <?php foreach ($student_attempts as $attempt): ?>
+                                    <?php
+                                    $is_passed = $attempt['percentage'] >= $attempt['passing_score'];
+                                    $score_class = $is_passed ? 'score-passed' : 'score-failed';
+                                    ?>
+                                    <tr>
+                                        <td>
+                                            <div class="exam-name"><?php echo htmlspecialchars($attempt['exam_title']); ?></div>
+                                            <div class="exam-strand">Academic Assessment</div>
+                                        </td>
+                                        <td>
+                                            <span class="attempt-number">#<?php echo $attempt['attempt_number']; ?></span>
+                                        </td>
+                                        <td>
+                                    <div class="attempt-details">
+                                                <strong>Started:</strong> <?php echo date('M j, Y', strtotime($attempt['start_time'])); ?><br>
+                                                <strong>Time:</strong> <?php echo date('g:i A', strtotime($attempt['start_time'])); ?>
+                                        <?php if ($attempt['end_time']): ?>
+                                                    <br><strong>Completed:</strong> <?php echo date('M j, Y g:i A', strtotime($attempt['end_time'])); ?>
                                             <?php endif; ?>
                                     </div>
+                                        </td>
+                                        <td>
+                                            <?php if ($attempt['percentage']): ?>
+                                                <div class="score-display <?php echo $score_class; ?>">
+                                                    <?php echo number_format($attempt['percentage'], 1); ?>%
                                 </div>
-                                <div class="attempt-status status-<?php echo $attempt['status']; ?>">
-                                    <?php echo ucfirst(str_replace('_', ' ', $attempt['status'])); ?>
+                                                <div style="font-size: 12px; color: #6b7280; margin-top: 2px;">
+                                                    Pass: <?php echo $attempt['passing_score']; ?>%
                                 </div>
-                            </div>
+                                            <?php else: ?>
+                                                <span style="color: #9ca3af;">-</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <span class="attempt-status status-<?php echo $attempt['status']; ?>">
+                                                <?php 
+                                                $status_text = ucfirst(str_replace('_', ' ', $attempt['status']));
+                                                if ($attempt['status'] === 'completed' && $attempt['percentage']) {
+                                                    $status_text = $is_passed ? 'Passed' : 'Failed';
+                                                }
+                                                echo $status_text; 
+                                                ?>
+                                            </span>
+                                        </td>
+                                    </tr>
                                 <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php else: ?>
+                        <div class="no-history">
+                            <i class="fas fa-clipboard-list"></i>
+                            <h3>No Exam History Available</h3>
+                            <p>You haven't completed any exams yet. Start taking exams to build your academic record.</p>
                     </div>
                 <?php endif; ?>
             </div>
         </div>
     </div>
+    </div>
+    <script src="../../assets/js/activity-tracker.js"></script>
+    <script src="../../assets/js/session-tracker.js"></script>
+    
+    <script>
+        // Tab switching function
+        function showTab(tabName) {
+            // Hide all tab contents
+            const tabContents = document.querySelectorAll('.tab-content');
+            tabContents.forEach(content => {
+                content.classList.remove('active');
+            });
+            
+            // Remove active class from all tab buttons
+            const tabButtons = document.querySelectorAll('.tab-button');
+            tabButtons.forEach(button => {
+                button.classList.remove('active');
+            });
+            
+            // Show selected tab content
+            document.getElementById(tabName).classList.add('active');
+            
+            // Add active class to clicked tab button
+            event.target.classList.add('active');
+        }
+    </script>
 </body>
 </html>
